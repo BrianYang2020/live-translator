@@ -169,7 +169,7 @@
   <button id="btnExport">下載 Markdown</button>
   <button id="btnCopy">複製全部</button>
   <button id="btnClear">清除本場</button>
-  <span class="mute" style="align-self:center">版本 2026-12-11d</span>
+  <span class="mute" style="align-self:center">版本 2026-12-11e</span>
 </div>
 
 <script>
@@ -734,8 +734,10 @@ async function driveToken(interactive){
   await loadGIS();
   return new Promise((ok,bad)=>{
     gClient = google.accounts.oauth2.initTokenClient({client_id:cid, scope:'https://www.googleapis.com/auth/drive.file',
+      login_hint: localStorage.getItem('lt_driveEmail') || undefined,   // 記住帳號，之後更新授權不用再選帳號
       callback:r=>{ if(r.error) return bad(new Error('Google 授權失敗：'+r.error)); gTok=r.access_token; gTokExp=Date.now()+(+r.expires_in||3600)*1000;
-        try{ localStorage.setItem('lt_driveLinked','1'); }catch(e){} paintDrive(); ok(gTok); },
+        try{ localStorage.setItem('lt_driveLinked','1'); }catch(e){} paintDrive(); ok(gTok);
+        if(!localStorage.getItem('lt_driveEmail')) gfetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').then(a=>{ if(a.user?.emailAddress) localStorage.setItem('lt_driveEmail', a.user.emailAddress); }).catch(()=>{}); },
       error_callback:e=>bad(new Error(e.type==='popup_closed'?'授權視窗被關掉了':e.type==='popup_failed_to_open'?'授權視窗被瀏覽器擋住，請允許彈出視窗':'Google 授權失敗：'+e.type))});
     gClient.requestAccessToken({prompt: localStorage.getItem('lt_driveLinked') ? '' : 'consent'});
   });
@@ -804,7 +806,7 @@ function paintDrive(t){
   $('driveState').textContent = t || (linked && $('driveAuto').value==='on'
     ? (lastBackup ? '☁ 已備份 '+new Date(lastBackup).toLocaleTimeString('zh-TW',{hour12:false,hour:'2-digit',minute:'2-digit'}) : '☁ 自動備份已開啟') : '');
 }
-$('btnDrive').onclick = async ()=>{ try{ gTok=null; localStorage.removeItem('lt_driveLinked'); await driveToken(true); await driveFolder(); driveMsg('✅ 已連結，之後會自動備份'); driveBackup(true); }catch(e){ driveMsg('❌ '+e.message); } };
+$('btnDrive').onclick = async ()=>{ try{ gTok=null; localStorage.removeItem('lt_driveLinked'); localStorage.removeItem('lt_driveEmail'); await driveToken(true); await driveFolder(); driveMsg('✅ 已連結，之後會自動備份'); driveBackup(true); }catch(e){ driveMsg('❌ '+e.message); } };
 $('btnDriveNow').onclick = ()=> driveBackup(true);
 $('btnBackupTop').onclick = ()=> driveBackup(true);
 $('driveAuto').addEventListener('change', ()=>paintDrive());
