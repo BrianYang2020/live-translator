@@ -37,7 +37,7 @@
   #summary h2{font-size:18px;margin:14px 0 6px}#summary h3{font-size:16px;margin:12px 0 4px}
   #summary table{border-collapse:collapse;width:100%;font-size:14.5px}#summary td,#summary th{border:1px solid var(--line);padding:5px 7px;text-align:left;vertical-align:top}
   #summary ul{padding-left:20px}
-  .bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px 14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+  .bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px 14px;display:flex;gap:8px;justify-content:center;align-items:center;z-index:8}
   .err{color:#dc2626;font-size:13px}
   #sumProgress{display:none;background:var(--card);border:1px solid var(--acc);border-radius:12px;padding:10px 14px;margin-top:16px;font-size:15px}
   .mute{color:var(--mute);font-size:13px}
@@ -49,21 +49,58 @@
   .alarm.warn{background:#c2410c}
   .alarm button{background:#fff;color:#b91c1c;border:0;margin:6px 8px 0 0;padding:6px 12px;font-weight:600}
   #micWarn{display:none;background:#fef3c7;color:#78350f;border:1px solid #f59e0b;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:14px}
-  .langs{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
-  .langs button{border:0;border-radius:0;padding:8px 11px}
-  .langs button.on{background:var(--ink);color:var(--bg);font-weight:600}
   h4{margin:14px 0 2px;font-size:14px}
   .tag{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:6px;padding:0 5px;margin-left:6px}
+  /* ---- v12 UI ---- */
+  [hidden]{display:none !important}
+  @media (max-width:600px){ .chip .mute{display:none} }
+  header .icon{padding:8px 11px}
+  .spk{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mute)}
+  .spk select{width:auto;padding:6px 8px}
+  details.settings:not([open]){display:none}
+  .status{gap:8px}
+  .chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:3px 10px;font-size:13px;color:var(--ink)}
+  .chip.rec{border-color:#dc2626;color:#dc2626;font-weight:600}
+  .chip.ok{border-color:var(--ok);color:var(--ok)}
+  .chip.bad{border-color:#dc2626;background:#dc2626;color:#fff;font-weight:600}
+  .chip.busy{border-color:var(--acc);color:var(--acc)}
+  .tabs{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line);margin:4px 0 12px}
+  .tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 14px;font-weight:600;color:var(--mute)}
+  .tabs button.on{border-bottom-color:var(--acc);color:var(--ink)}
+  .tabs .viewSel{margin-left:auto;font-size:13px;color:var(--mute);display:inline-flex;align-items:center;gap:6px}
+  .tabs .viewSel select{width:auto;padding:4px 8px}
+  .newdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--acc);margin-left:4px;vertical-align:middle}
+  .view-zh #segs .seg .en{display:none}
+  .view-big #segs .seg{display:none}
+  .view-big #segs .seg:nth-last-child(-n+2){display:block;padding:16px 20px}
+  .view-big #segs .seg .zh{font-size:30px;line-height:1.45}
+  .view-big #segs .seg .en{font-size:18px}
+  .view-big #live .en{font-size:20px}
+  .empty{color:var(--mute);text-align:center;padding:40px 10px}
+  #toasts{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;z-index:20;display:flex;flex-direction:column;gap:8px;align-items:center;width:min(92vw,560px);pointer-events:none}
+  .toast{background:#1f2328;color:#fff;border-radius:12px;padding:10px 16px;font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.35);opacity:0;transform:translateY(10px);transition:all .25s;pointer-events:auto}
+  .toast.show{opacity:1;transform:none}
+  .toast.ok{background:#15803d}.toast.bad{background:#b91c1c}.toast.warn{background:#c2410c}
+  .more{position:relative}
+  .menu{position:absolute;bottom:48px;right:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;min-width:220px;box-shadow:0 8px 24px rgba(0,0,0,.3);display:flex;flex-direction:column;gap:2px}
+  .menu button{border:0;text-align:left;background:none;border-radius:8px}
+  .menu button:hover{background:var(--bg)}
+  .menu .danger{color:#dc2626}
+  .menu hr{border:0;border-top:1px solid var(--line);margin:4px 0;width:100%}
+  .menu .mute{padding:4px 14px}
+  @media (max-width:600px){ h1 .full{display:none} header{gap:6px} button{padding:8px 11px} }
 </style>
 </head>
 <body>
 <header>
-  <h1>🎙 即時字幕翻譯＋會議彙整</h1>
-  <span class="langs" title="講者換語言時點一下">
-    <button data-l="auto" id="btnAuto" title="雲端轉錄自動判斷語言（可處理中英馬混雜）">自動</button><button data-l="en">EN</button><button data-l="zh-TW">中文</button><button data-l="ms-MY">Malay</button>
-  </span>
-  <button id="btnBackupTop" title="立刻把目前的字幕與彙整存到 Google 雲端硬碟">☁ 立即備份</button>
-  <button id="btnRec" class="primary">開始聆聽</button>
+  <h1>🎙 <span class="full">即時字幕翻譯＋會議彙整</span></h1>
+  <label class="spk">講者
+    <select id="spk" title="講者換語言時切換">
+      <option value="auto">自動判斷</option><option value="zh-TW">中文</option><option value="en">English</option><option value="ms-MY">Malay</option>
+    </select></label>
+  <button id="btnBackupTop" class="icon" title="立刻把目前的字幕與彙整存到 Google 雲端硬碟">☁</button>
+  <button id="btnSettings" class="icon" title="設定">⚙</button>
+  <button id="btnRec" class="primary">● 開始聆聽</button>
 </header>
 
 <main>
@@ -147,33 +184,53 @@
 </details>
 
 <div class="status">
-  <span><span class="dot" id="dot"></span><span id="recState">未聆聽</span></span>
-  <span>段落：<b id="nSeg">0</b></span>
-  <span>本場花費：約 US$<b id="cost">0.000</b></span>
-  <span>本月累計：約 US$<b id="costMonth">0.00</b></span>
-  <span id="micBox" style="display:none">🎤 <span class="meter"><i id="micLvl"></i></span> <span id="micName" class="mute"></span></span>
-  <span id="driveState"></span>
-  <span class="err" id="err"></span>
+  <span class="chip" id="chipRec"><span class="dot" id="dot"></span><span id="recState">未聆聽</span></span>
+  <span class="chip">📝 <b id="nSeg">0</b> 段</span>
+  <span class="chip" title="本場花費／本月累計（估算）">💰 US$<b id="cost">0.000</b><span class="mute">／月 US$<b id="costMonth">0.00</b></span></span>
+  <span class="chip" id="micBox" style="display:none">🎤 <span class="meter"><i id="micLvl"></i></span> <span id="micName" class="mute"></span></span>
+  <span class="chip" id="driveState" hidden></span>
+  <span id="err" hidden></span>
 </div>
 <div class="alarm" id="saveAlarm"></div>
 <div class="alarm warn" id="driveAlarm"></div>
 <div id="micWarn"></div>
 
-<div id="segs"></div>
-<div class="seg" id="live" style="display:none"><div class="t">辨識中⋯</div><div class="en" id="liveEn"></div></div>
-<div id="sumProgress"></div>
-<div id="summary"></div>
-<div id="sumDone" class="donebar"></div>
+<div class="tabs">
+  <button data-tab="cap" class="on">字幕</button>
+  <button data-tab="sum">彙整<span id="sumDot"></span></button>
+  <span class="viewSel" id="viewBox">顯示
+    <select id="view"><option value="pair">原文＋翻譯</option><option value="zh">只看翻譯</option><option value="big">大字幕</option></select></span>
+</div>
+<div id="paneCap">
+  <div id="segs"></div>
+  <div class="seg" id="live" style="display:none"><div class="t">辨識中⋯</div><div class="en" id="liveEn"></div></div>
+  <div class="empty" id="capEmpty">按右上角「● 開始聆聽」，字幕會出現在這裡。</div>
+</div>
+<div id="paneSum" hidden>
+  <div class="empty" id="sumEmpty">還沒有彙整。錄完後按下方「結束並彙整」，重點摘要與待辦事項會出現在這裡。</div>
+  <div id="sumProgress"></div>
+  <div id="summary"></div>
+  <div id="sumDone" class="donebar"></div>
+</div>
 </main>
 
 <button id="btnLatest" onclick="scrollBottom(true)" style="display:none;position:fixed;right:16px;bottom:78px;z-index:6;border-radius:20px;box-shadow:0 2px 8px rgba(0,0,0,.25)">⬇ 跳到最新</button>
+<div id="toasts"></div>
 <div class="bar">
   <button id="btnSum" class="primary">結束並彙整</button>
   <button id="btnBackupBottom" onclick="driveBackup(true)">☁ 存到雲端</button>
-  <button id="btnExport">下載 Markdown</button>
-  <button id="btnCopy">複製全部</button>
-  <button id="btnClear">清除本場</button>
-  <span class="mute" style="align-self:center">版本 2026-12-11g</span>
+  <div class="more">
+    <button id="btnMore">⋯ 更多</button>
+    <div class="menu" id="menu" hidden>
+      <button id="btnExport">⬇ 下載全部（彙整＋逐字稿）</button>
+      <button onclick="dlSummary()">⬇ 只下載彙整</button>
+      <button onclick="dlTranscript()">⬇ 只下載逐字稿</button>
+      <button id="btnCopy">📋 複製全部</button>
+      <hr>
+      <button id="btnClear" class="danger">＋ 開新會議（清除本場）</button>
+      <div class="mute">版本 2026-12-11h</div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -232,16 +289,48 @@ SETTINGS.forEach(id=>{
 const KEY_ID = {claude:'apiKey', openai:'keyOpenAI', gemini:'keyGemini'};
 const KEY_NAME = {claude:'Anthropic（Claude）', openai:'OpenAI', gemini:'Google Gemini'};
 const keyOf = prov => $(KEY_ID[prov]).value.trim();
-if(!keyOf('claude') && !keyOf('openai') && !keyOf('gemini')) $('settingsBox').open = true;
+if(!keyOf('claude') && !keyOf('openai') && !keyOf('gemini')) openSettings();
+
+// ---------- 介面：分頁、顯示模式、提示條、選單、狀態標籤 ----------
+function openSettings(){ $('settingsBox').open = true; window.scrollTo({top:0, behavior:'smooth'}); }
+$('btnSettings').onclick = ()=>{ const d=$('settingsBox'); d.open = !d.open; if(d.open) window.scrollTo({top:0, behavior:'smooth'}); };
+let tab = 'cap';
+function showTab(t){
+  tab = t;
+  document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.classList.toggle('on', b.dataset.tab===t));
+  $('paneCap').hidden = t!=='cap'; $('paneSum').hidden = t!=='sum'; $('viewBox').style.visibility = t==='cap'?'visible':'hidden';
+  if(t==='sum') $('sumDot').innerHTML = '';
+  if(t==='cap') scrollBottom(true);
+}
+document.querySelectorAll('.tabs [data-tab]').forEach(b=> b.onclick = ()=>showTab(b.dataset.tab));
+function applyView(){ $('paneCap').className = 'view-'+$('view').value; try{ localStorage.setItem('lt_view',$('view').value); }catch(e){} if($('view').value==='big') scrollBottom(true); }
+$('view').value = localStorage.getItem('lt_view') || 'pair'; $('view').onchange = applyView;
+let lastToast = '', lastToastAt = 0;
+function toast(msg, kind='info', ms=4500){
+  if(msg===lastToast && Date.now()-lastToastAt < 8000) return;   // 同樣訊息短時間內不重複
+  lastToast = msg; lastToastAt = Date.now();
+  const d = document.createElement('div'); d.className = 'toast '+kind; d.textContent = msg; $('toasts').appendChild(d);
+  requestAnimationFrame(()=>d.classList.add('show'));
+  setTimeout(()=>{ d.classList.remove('show'); setTimeout(()=>d.remove(), 300); }, ms);
+  while($('toasts').children.length > 3) $('toasts').firstChild.remove();
+}
+// 程式各處把錯誤寫進 #err，這裡統一改成跳出紅色提示條
+new MutationObserver(()=>{ const t=$('err').textContent.trim(); if(t) toast('⚠ '+t, 'bad', 7000); }).observe($('err'), {childList:true, characterData:true, subtree:true});
+// 雲端狀態標籤上色
+new MutationObserver(()=>{ const c=$('driveState'), t=c.textContent; c.hidden = !t;
+  c.className = 'chip ' + (/失敗/.test(t)?'bad':/備份中/.test(t)?'busy':/已備份/.test(t)?'ok':''); }).observe($('driveState'), {childList:true, characterData:true, subtree:true});
+$('btnMore').onclick = e=>{ e.stopPropagation(); $('menu').hidden = !$('menu').hidden; };
+document.addEventListener('click', e=>{ if(!$('menu').hidden && !e.target.closest('.menu')) $('menu').hidden = true; });
+$('menu').addEventListener('click', e=>{ if(e.target.tagName==='BUTTON') setTimeout(()=>$('menu').hidden = true, 0); });
 
 // ---------- 一鍵切換辨識語言 ----------
 let curLang = localStorage.getItem('lt_curLang') || 'zh-TW';   // 預設中文；'en' = 用設定裡選的英文口音；會記住上次選的
 const realLang = ()=> curLang==='en' ? $('lang').value : curLang==='auto' ? 'zh-TW' : curLang;   // 給瀏覽器內建辨識用
 const isCloud = ()=> $('engine').value!=='browser';
-function paintLangs(){ document.querySelectorAll('.langs button').forEach(b=>b.classList.toggle('on', b.dataset.l===curLang)); }
-document.querySelectorAll('.langs button').forEach(b=> b.onclick = ()=>{
-  if(b.dataset.l===curLang) return;
-  curLang = b.dataset.l; paintLangs();
+function paintLangs(){ $('spk').value = curLang; }
+$('spk').onchange = ()=>{
+  if($('spk').value===curLang) return;
+  curLang = $('spk').value; paintLangs();
   try{ localStorage.setItem('lt_curLang', curLang); }catch(e){}
   if(listening){
     if(isCloud()){ cutSegment(true); paintState(); return; }   // 雲端：目前這段先送出，下一段用新語言
@@ -249,7 +338,7 @@ document.querySelectorAll('.langs button').forEach(b=> b.onclick = ()=>{
     paintState();
     try{ rec.abort(); }catch(e){}             // onend 會用新語言自動重啟
   }
-});
+};
 $('lang').addEventListener('change', ()=>{ if(listening && !isCloud() && curLang==='en'){ try{rec.abort()}catch(e){} } });
 paintLangs();
 
@@ -259,7 +348,8 @@ function render(){
   $('segs').innerHTML = S.segs.map((g,i)=>`<div class="seg"><div class="t">${g.time}${LANG_NAME[g.lang]?'<span class="tag">'+LANG_NAME[g.lang]+'</span>':''}</div>
     <div class="en">${esc(g.en)}</div>
     <div class="zh ${g.zh?'':'wait'}">${g.zh?esc(g.zh):(g.err?'⚠ 翻譯失敗：'+esc(g.err):'翻譯中⋯')}</div></div>`).join('');
-  $('nSeg').textContent = S.segs.length;
+  $('nSeg').textContent = S.segs.length; $('capEmpty').hidden = S.segs.length>0 || listening;
+  $('sumEmpty').hidden = !!S.summary || $('sumProgress').style.display==='block';
   $('cost').textContent = S.cost.toFixed(3) + (S.uncounted?'（'+S.uncounted+' 未計）':'');
   $('costMonth').textContent = (+localStorage.getItem(monthKey())||0).toFixed(2);
   if(S.summary){ $('summary').style.display='block'; $('summary').innerHTML = md(S.summary); }
@@ -270,6 +360,7 @@ let follow = true;
 function nearBottom(){ return window.innerHeight + window.scrollY >= document.body.scrollHeight - 160; }
 window.addEventListener('scroll', ()=>{ follow = nearBottom(); $('btnLatest').style.display = (follow||!listening)?'none':'block'; }, {passive:true});
 function scrollBottom(force){
+  if(tab!=='cap') return;
   if(!force && !follow) return;
   window.scrollTo({top:document.body.scrollHeight, behavior:'auto'});
   follow = true; $('btnLatest').style.display='none';
@@ -582,10 +673,22 @@ function stopCloudRec(){
 }
 
 // ---------- 開始／停止（依引擎分流） ----------
+let recStart = 0, recTick = 0;
+const fmtDur = ms=>{ const s=Math.floor(ms/1000), h=Math.floor(s/3600), m=Math.floor(s%3600/60), ss=s%60;
+  return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(ss).padStart(2,'0'); };
+const recTotal = ()=> (S.recMs||0) + (listening && recStart ? Date.now()-recStart : 0);
 function paintState(){
   const where = $('src').value==='system' ? '電腦聲音' : '麥克風';
   const eng = isCloud() ? ($('engine').value==='gemini'?'Gemini':'OpenAI')+' 轉錄' : '瀏覽器辨識 '+realLang();
-  $('recState').textContent = `聆聽中（${where}｜${eng}｜${LANG_NAME[curLang]||'EN'}）`;
+  const t = fmtDur(recTotal());
+  if(listening){
+    $('recState').textContent = `錄音中 ${t}`; $('chipRec').className='chip rec';
+    $('chipRec').title = `${where}｜${eng}｜講者：${LANG_NAME[curLang]||'English'}`;
+    $('btnRec').textContent = `⏸ 暫停 ${t}`;
+  } else {
+    $('recState').textContent = S.recMs ? `已暫停（共 ${t}）` : '未聆聽'; $('chipRec').className='chip';
+    $('btnRec').textContent = S.recMs ? '● 繼續聆聽' : '● 開始聆聽';
+  }
 }
 async function startRec(){
   $('err').textContent='';
@@ -593,8 +696,8 @@ async function startRec(){
   if($('driveAuto').value==='on' && localStorage.getItem('lt_driveLinked') && $('gClientId').value.trim() && !(gTok && Date.now() < gTokExp-10*60000))
     driveToken(true).catch(e=>driveMsg('❌ '+e.message));
   try{ needKey(parseSpec($('mTrans').value)[0]); }
-  catch(e){ $('settingsBox').open=true; $('err').textContent=e.message+'（即時翻譯要用）'; return; }
-  if($('src').value==='system' && !isCloud()){ $('settingsBox').open=true; $('err').textContent='電腦聲音要搭配 Gemini 或 OpenAI 雲端轉錄，請在設定改「語音辨識引擎」'; return; }
+  catch(e){ openSettings(); $('err').textContent=e.message+'（即時翻譯要用）'; return; }
+  if($('src').value==='system' && !isCloud()){ openSettings(); $('err').textContent='電腦聲音要搭配 Gemini 或 OpenAI 雲端轉錄，請在設定改「語音辨識引擎」'; return; }
   if(!S.started) S.started = new Date().toISOString();
   try{
     if(isCloud()){ await startCloudRec(); listening = true; lastSound = Date.now();
@@ -602,7 +705,9 @@ async function startRec(){
     else { if(!SR){ $('err').textContent='這個瀏覽器不支援內建語音辨識，請改用 Gemini 或 OpenAI 雲端轉錄'; return; }
       startBrowserRec(); }
   }catch(e){ $('err').textContent = e.name==='NotAllowedError' ? '沒有取得麥克風或分享權限' : e.message; stopCloudRec(); return; }
-  $('btnRec').textContent='暫停聆聽'; $('btnRec').className='rec';
+  $('capEmpty').hidden = true;
+  recStart = Date.now(); clearInterval(recTick); recTick = setInterval(paintState, 1000);
+  $('btnRec').className='rec';
   $('dot').classList.add('on'); paintState();
   try{ navigator.wakeLock?.request('screen').catch(()=>{}); }catch(e){}
 }
@@ -612,8 +717,9 @@ function stopRec(){
   try{rec&&rec.stop()}catch(e){}
   stopCloudRec(); flush();
   if(!sttWaiting) $('live').style.display='none';
-  $('btnRec').textContent='繼續聆聽'; $('btnRec').className='primary';
-  $('dot').classList.remove('on'); $('recState').textContent='已暫停';
+  if(recStart){ S.recMs = (S.recMs||0) + Date.now()-recStart; recStart = 0; save(); }
+  clearInterval(recTick); $('btnRec').className='primary';
+  $('dot').classList.remove('on'); paintState();
 }
 $('btnRec').onclick = ()=> listening?stopRec():startRec();
 
@@ -633,7 +739,7 @@ function syncUI(){
   document.querySelectorAll('.cloudOnly').forEach(el=>el.style.display = cloud?'':'none');
   document.querySelectorAll('.browserOnly').forEach(el=>el.style.display = cloud?'none':'');
   document.querySelectorAll('.micOnly').forEach(el=>{ if(cloud) el.style.display = $('src').value==='mic'?'':'none'; });
-  $('btnAuto').style.display = cloud ? '' : 'none';
+  $('spk').querySelector('[value=auto]').hidden = !cloud;
   if(!cloud && curLang==='auto'){ curLang='zh-TW'; paintLangs(); }
   if(cloud){
     $('sttList').innerHTML = STT_MODELS[prov].map(m=>`<option value="${m}">`).join('');
@@ -653,6 +759,7 @@ let sumCtrl = null;
 $('btnSum').onclick = async ()=>{
   if(sumCtrl){ sumCtrl.abort(); return; }          // 彙整中再按一次 = 取消
   if(listening) stopRec();
+  showTab('sum'); $('sumEmpty').hidden = true;
   const box0 = $('sumProgress'); box0.style.display='block';
   box0.scrollIntoView({behavior:'smooth', block:'center'});
   if(!S.segs.length){
@@ -726,10 +833,12 @@ ${transcript}`;
     if(cut) S.summary += '\n\n> ⚠ 彙整內容過長，最後一段可能不完整。';
     save(); render(); linkedBackup();   // 彙整完成再存一次（含彙整內容）
     box.innerHTML = `✅ 彙整完成，共花 ${Math.round((Date.now()-t0)/1000)} 秒${round?`（自動續寫 ${round} 次）`:''}`;
-    showDone();
+    showDone(); toast('✅ 彙整完成'+(round?`（自動續寫 ${round} 次）`:''), 'ok');
+    if(tab!=='sum') $('sumDot').innerHTML = '<span class="newdot"></span>';
     $('summary').scrollIntoView({behavior:'smooth'});
   }catch(e){
     linkedBackup();
+    toast('❌ 彙整沒有完成：'+e.message, 'bad', 8000);
     box.innerHTML = `❌ 彙整沒有完成：${esc(e.message)}<br><span class="mute">逐字稿都還在，可以直接再按「結束並彙整」重試。</span>`;
     if(!S.summary) render();
   }
@@ -780,7 +889,7 @@ async function driveBackup(interactive){
   if(!interactive && ($('driveAuto').value!=='on' || !$('gClientId').value.trim() || !localStorage.getItem('lt_driveLinked'))) return;
   if(!S.segs.length && !S.summary){ if(interactive) driveMsg('還沒有內容可以備份'); return; }
   if(!interactive && !dirty) return;
-  backingUp = true; paintDrive('☁ 備份中⋯'); $('btnBackupTop').textContent='☁ 備份中⋯';
+  backingUp = true; paintDrive('☁ 備份中⋯'); $('btnBackupBottom').textContent='☁ 備份中⋯';
   try{
     await driveToken(interactive);
     // 逐字稿（逐段中英對照）與彙整分成兩個檔；舊版單一檔會改名沿用為逐字稿
@@ -789,7 +898,7 @@ async function driveBackup(interactive){
     await upsertDrive('transcript', base+'_逐字稿.md', toTranscriptMd());
     if(S.summary) await upsertDrive('summary', base+'_彙整.md', toSummaryMd());
     dirty = false; lastBackup = Date.now(); S.lastBackup = lastBackup; driveFails = 0; save(); dirty = false;
-    topBtn('☁ 已備份 ✓'); showDone();
+    topBtn('☁ 已備份 ✓'); showDone(); if(interactive) toast('☁ 已存到 Google 雲端硬碟', 'ok', 3000);
     $('driveAlarm').style.display='none';
     paintDrive();
   }catch(e){
@@ -819,7 +928,7 @@ function showDone(){
   $('sumDone').innerHTML = `<b>${st}</b><br>
     <button class="primary" onclick="driveBackup(true)">☁ 存到雲端硬碟</button>${folder?`<button onclick="window.open('https://drive.google.com/drive/folders/${folder}','_blank')">開啟雲端資料夾</button>`:''}<button onclick="dlSummary()">下載彙整</button><button onclick="dlTranscript()">下載逐字稿</button>`;
 }
-function topBtn(t){ const b=$('btnBackupTop'); b.textContent=t; clearTimeout(topBtn.t); topBtn.t=setTimeout(()=>b.textContent='☁ 立即備份', 2500); }
+function topBtn(t){ const b=$('btnBackupBottom'); b.textContent=t; clearTimeout(topBtn.t); topBtn.t=setTimeout(()=>b.textContent='☁ 存到雲端', 2500); }
 function baseName(){ const when = S.started ? new Date(S.started) : new Date();
   return '會議記錄_' + when.toLocaleString('sv-SE').slice(0,16).replace(' ','_').replace(':',''); }
 // 有檔就更新內容（順便更新檔名），沒有或被刪掉就新建
@@ -867,8 +976,9 @@ const dlTranscript = ()=> downloadMd(baseName()+'_逐字稿.md', toTranscriptMd(
 const dlSummary = ()=> downloadMd(baseName()+'_彙整.md', toSummaryMd());
 // 下載兩個檔（Chrome 第一次可能詢問「允許下載多個檔案」，請按允許）
 $('btnExport').onclick = ()=>{ dlTranscript(); if(S.summary) setTimeout(dlSummary, 600); };
-$('btnCopy').onclick = async ()=>{ try{ await navigator.clipboard.writeText(toMarkdown()); $('btnCopy').textContent='已複製 ✓'; setTimeout(()=>$('btnCopy').textContent='複製全部',1500);}catch(e){$('err').textContent='無法複製，請改用下載'} };
-$('btnClear').onclick = ()=>{ if(confirm('清除本場所有字幕與彙整？（建議先下載）')){ if(listening) stopRec(); S={segs:[],cost:0,summary:'',started:null}; save(); dirty=false; showDone(); render(); $('sumProgress').style.display='none'; } };
+$('btnCopy').onclick = async ()=>{ try{ await navigator.clipboard.writeText(toMarkdown()); toast('📋 已複製全部內容', 'ok', 2500);}catch(e){$('err').textContent='無法複製，請改用下載'} };
+$('btnClear').onclick = ()=>{ const bk = lastBackup ? `雲端硬碟已有備份（${new Date(lastBackup).toLocaleTimeString('zh-TW',{hour12:false})}）。` : '⚠ 這場還沒備份到雲端，建議先「存到雲端」或下載。';
+  if(!S.segs.length || confirm(`開新會議？\n目前這場（${S.segs.length} 段）會從這台裝置清除。\n${bk}`)){ if(listening) stopRec(); S={segs:[],cost:0,summary:'',started:null}; save(); dirty=false; lastBackup=0; showDone(); paintState(); showTab('cap'); toast('＋ 已開新會議','ok',2500); render(); $('sumProgress').style.display='none'; } };
 
 // ---------- tiny markdown renderer ----------
 function md(src){
@@ -894,7 +1004,7 @@ function md(src){
   close(); return out;
 }
 
-render(); save(); dirty = false; showDone();   // 一打開就試存一次，有問題立刻跳警告
+render(); save(); dirty = false; showDone(); applyView(); paintState(); showTab('cap');   // 一打開就試存一次，有問題立刻跳警告
 </script>
 </body>
 </html>
