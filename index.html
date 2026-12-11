@@ -153,7 +153,7 @@
     <div class="cloudOnly micOnly"><label>麥克風裝置（雲端轉錄時可選）</label><select id="micDevice"><option value="">系統預設</option></select></div>
     <div class="cloudOnly"><label>轉錄模型</label><input id="sttModel" list="sttList" placeholder="依引擎自動帶入">
       <datalist id="sttList"></datalist></div>
-    <div class="cloudOnly"><label>雲端轉錄每段最長秒數（停頓會提早切段）</label><input id="segSec" type="number" min="5" max="30" value="12"></div>
+    <div class="cloudOnly"><label>雲端轉錄每段最長秒數（講者一停頓就會提早送出）</label><input id="segSec" type="number" min="5" max="30" value="8"></div>
     <div class="browserOnly"><label>英文口音（按 EN 時使用）</label>
       <select id="lang">
         <option value="en-IN">英文（印度口音）en-IN</option>
@@ -268,7 +268,7 @@
       <hr>
       <button id="btnClear">＋ 開新會議（上一場會保留）</button>
       <button onclick="showTab('list')">📁 會議清單</button>
-      <div class="mute">版本 2026-12-11i</div>
+      <div class="mute">版本 2026-12-12a</div>
     </div>
   </div>
 </div>
@@ -335,6 +335,7 @@ function save(){
 }
 function monthKey(){ const d=new Date(); return 'lt_cost_'+d.getFullYear()+'_'+(d.getMonth()+1); }
 
+if(localStorage.getItem('lt_segSec')==='12') localStorage.setItem('lt_segSec','8');   // 新預設：每段較短、字幕較快
 // 舊版存的模型沒有 provider 前綴，補上 claude:
 ['mTrans','mSum'].forEach(id=>{ const v=localStorage.getItem('lt_'+id); if(v && !v.includes(':')) localStorage.setItem('lt_'+id,'claude:'+v); });
 SETTINGS.forEach(id=>{
@@ -591,6 +592,11 @@ function startBrowserRec(){
   if(!SR){ $('err').textContent='這個瀏覽器不支援語音辨識，請用 Chrome（電腦或 Android）或 iPhone Safari'; return; }
   rec = new SR(); rec.lang = realLang(); rec.continuous = true; rec.interimResults = true;
   rec.onsoundstart = heard;
+  let lastInterim = '';
+  // iPhone／iPad 的辨識常常講到一半就自己結束，最後那句只有「暫定字」沒有定案，舊版會整句漏掉；
+  // 現在結束或重啟前，把暫定字直接當成定案保留
+  const keepInterim = ()=>{ const t = lastInterim.trim(); lastInterim = '';
+    if(t){ if(!pending) pendingSince = Date.now(); pending += (pending?' ':'') + t; } };
   rec.onresult = e=>{
     heard();
     let interim='';
@@ -604,12 +610,14 @@ function startBrowserRec(){
         else if(words >= +$('chunkWords').value && /[.?!]$/.test(pending) || words >= +$('chunkWords').value*1.8) flush();
       } else interim += t;
     }
+    lastInterim = interim;
     $('live').style.display = (pending||interim)?'block':'none';
     $('liveEn').textContent = (pending+' '+interim).trim();
     scrollBottom();
   };
   rec.onerror = e=>{ if(e.error!=='no-speech' && e.error!=='aborted') $('err').textContent='辨識錯誤：'+e.error; if(e.error==='not-allowed') stopRec(); };
-  rec.onend = ()=>{ if(listening){ try{ rec.lang = realLang(); rec.start(); }catch(e){} } };   // Chrome 靜音後會自動停，這裡自動重啟
+  rec.onend = ()=>{ keepInterim(); if(listening){ try{ rec.lang = realLang(); rec.start(); }catch(e){ setTimeout(()=>{ try{ rec.start(); }catch(_){} }, 250); } } };   // 靜音後會自動停，這裡立刻重啟
+  rec.keepInterim = keepInterim;
   rec.start(); listening = true; lastSound = Date.now(); startMeter();
   // 停頓 6 秒或累積超過 15 秒就送出，不用等滿字數
   flushTimer = setInterval(()=>{ if(pending && Date.now()-pendingSince>15000) flush(); checkSilence(); }, 1000);
@@ -635,7 +643,10 @@ async function startCloudRec(){
   let stream;
   if($('src').value==='system') stream = await getSystemAudio();
   else { const id = $('micDevice').value;
-    stream = await navigator.mediaDevices.getUserMedia({audio: id ? {deviceId:{exact:id}} : true}); populateMics(); }
+    // 通話用的回音消除、降噪會把遠處講者（講台、喇叭）的聲音當雜訊壓掉，雲端轉錄時關掉，只留自動音量
+    const c = {echoCancellation:false, noiseSuppression:false, autoGainControl:true};
+    if(id) c.deviceId = {exact:id};
+    stream = await navigator.mediaDevices.getUserMedia({audio:c}); populateMics(); }
   const tr = stream.getAudioTracks()[0];
   tr.addEventListener('ended', ()=>{ if(listening) stopRec(); });
   $('micBox').style.display='inline'; $('micName').textContent = tr.label || ($('src').value==='system'?'電腦聲音':'麥克風');
@@ -662,7 +673,8 @@ async function startCloudRec(){
       cap.startAt = new Date();
     }
     const maxSec = Math.min(30, Math.max(5, +$('segSec').value||12));
-    if(cap.voiced && ((dur >= 4 && now - cap.lastVoice > 700) || dur >= maxSec)) cutSegment();
+    if(cap.voiced && dur >= 2.5 && now - cap.lastVoice > 550) cutSegment();        // 一停頓就送，字幕出得快
+    else if(cap.voiced && dur >= maxSec) cutSegment(false, true);                    // 一直沒停頓：找安靜處切
     paintLive();
   };
 }
@@ -672,16 +684,29 @@ function paintLive(){
   $('live').style.display='block';
   $('liveEn').textContent = (cap.voiced ? `🎧 收音中⋯ 這段 ${dur.toFixed(0)} 秒` : '🎧 等待聲音⋯') + (sttWaiting ? `｜${sttWaiting} 段轉錄中` : '');
 }
-function cutSegment(force){
+function cutSegment(force, atQuiet){
   if(!cap || !cap.samples) return;
-  const chunks = cap.chunks, rate = cap.rate, voiced = cap.voiced, when = cap.startAt, lang = curLang, target = S;
-  cap.chunks = []; cap.samples = 0; cap.voiced = false;
+  let chunks = cap.chunks, carry = [];
+  if(atQuiet && chunks.length > 4){
+    // 在最後約 2 秒裡找音量最小的一小塊當切點，避免把一個字切成兩半而漏掉
+    const look = Math.min(chunks.length-1, Math.ceil(cap.rate*2/chunks[0].length));
+    let best = chunks.length, bestE = Infinity;
+    for(let i = chunks.length - look; i < chunks.length; i++){
+      let e2 = 0; for(const v of chunks[i]) e2 += v*v; if(e2 < bestE){ bestE = e2; best = i; }
+    }
+    carry = chunks.slice(best+1); chunks = chunks.slice(0, best+1);
+  }
+  const rate = cap.rate, voiced = cap.voiced, when = cap.startAt, lang = curLang, target = S;
+  cap.chunks = carry; cap.samples = carry.reduce((a,c)=>a+c.length,0); cap.voiced = carry.length>0; cap.startAt = new Date();
   if(!voiced) return;                        // 整段沒聲音就不送，省錢也避免亂轉錄
   const wav = toWav(chunks, rate);
   sttWaiting++; paintLive();
+  // 不再一段等一段：每段一切好就立刻送出，結果回來後再照順序放上畫面
+  const job = transcribe(wav, lang).then(t=>({t}), err=>({err}));
   sttQueue = sttQueue.then(async()=>{
-    try{ const t = await transcribe(wav, lang); if(t) addSeg(t, when, lang, target); $('err').textContent=''; }
-    catch(e){ $('err').textContent = '轉錄失敗：'+e.message; }
+    const r = await job;
+    if(r.err) $('err').textContent = '轉錄失敗：'+r.err.message;
+    else if(r.t) addSeg(r.t, when, lang, target);
     sttWaiting--; paintLive();
   });
 }
@@ -776,7 +801,7 @@ async function startRec(){
 function stopRec(){
   setTimeout(()=>driveBackup(), 3000);
   listening=false; clearInterval(flushTimer); stopMeter();
-  try{rec&&rec.stop()}catch(e){}
+  try{ rec && rec.keepInterim && rec.keepInterim(); rec && rec.stop(); }catch(e){}
   stopCloudRec(); flush();
   if(!sttWaiting) $('live').style.display='none';
   if(recStart){ S.recMs = (S.recMs||0) + Date.now()-recStart; recStart = 0; save(); }
@@ -810,7 +835,8 @@ function syncUI(){
   $('srcNote').innerHTML = $('src').value==='system'
     ? (cloud ? '按「開始聆聽」後會跳出分享視窗：要聽網頁（YouTube、Meet）就選該<b>分頁</b>並勾選「分享分頁音訊」；要聽 Zoom、Teams 等 App，Windows 選「整個螢幕」並勾選「分享系統音訊」，Mac 建議改用網頁版會議再選分頁。'
              : '⚠ 電腦聲音只能搭配雲端轉錄，請把「語音辨識引擎」改成 Gemini 或 OpenAI。')
-    : (cloud ? '雲端轉錄約每 4–12 秒出一段字幕（沒有逐字跳動），但口音與多語混雜辨識得比較好；可按上方「自動」讓它自己判斷語言。' : '');
+    : (cloud ? '雲端轉錄：講者一停頓就送出，通常 2–5 秒出一段字幕（沒有逐字跳動），口音與多語混雜辨識得比較好。講者選「自動判斷」可處理混雜。'
+             : isMobile ? '⚠ iPhone／iPad 的內建辨識每隔一陣子會自己中斷重啟，容易慢、漏字。手機上建議改用「Gemini 雲端轉錄」。' : '');
 }
 ['engine','src'].forEach(id=>$(id).addEventListener('change', syncUI));
 $('settingsBox').addEventListener('toggle', populateMics);
@@ -1092,8 +1118,8 @@ function wizPaint(){
       <div class="mute" style="margin-top:8px">建議：Claude 翻譯與彙整品質最好；Gemini 便宜，還能做雲端轉錄與擷取電腦聲音。</div>`;
   } else if(wizStep===1){
     const opts = [
-      {k:'mic-browser', t:'🎤 現場（麥克風）＋免費辨識', d:'實體會議、研討會。字幕逐字跳出，不花錢。', ok:true},
-      {k:'mic-cloud', t:'🎤 現場（麥克風）＋雲端辨識', d:'口音重、中英馬混雜時較準，每 4–12 秒出一段。', ok:!!hasCloud},
+      {k:'mic-browser', t:'🎤 現場（麥克風）＋免費辨識', d:'字幕逐字跳出、不花錢。電腦上效果好；iPhone／iPad 上容易慢、漏字。', ok:true},
+      {k:'mic-cloud', t:'🎤 現場（麥克風）＋雲端辨識'+(isMobile?'（手機建議）':''), d:'不漏字、口音重或中英馬混雜時較準，講者一停頓就出字幕（約 2–5 秒）。', ok:!!hasCloud},
       {k:'sys-cloud', t:'💻 線上會議（電腦聲音）＋雲端辨識', d:'Zoom、Meet、YouTube、直播。只能在電腦上用。', ok:!!hasCloud && !isMobile}];
     if(!wizMode) wizMode = $('src').value==='system' ? 'sys-cloud' : isCloud() ? 'mic-cloud' : 'mic-browser';
     $('wizBody').innerHTML = `<h3>② 聲音從哪裡來？</h3>` + opts.map(o=>`<div class="opt ${o.ok?'':'off'} ${wizMode===o.k?'on':''}" data-o="${o.k}" data-ok="${o.ok?1:''}"><b>${o.t}</b><span class="mute">${o.d}${o.ok?'':'（需要 Gemini 或 OpenAI 的 Key'+(isMobile&&o.k==='sys-cloud'?'，且要用電腦':'')+'）'}</span></div>`).join('')
