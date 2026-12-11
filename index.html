@@ -60,6 +60,7 @@
   <span class="langs" title="講者換語言時點一下">
     <button data-l="auto" id="btnAuto" title="雲端轉錄自動判斷語言（可處理中英馬混雜）">自動</button><button data-l="en">EN</button><button data-l="zh-TW">中文</button><button data-l="ms-MY">Malay</button>
   </span>
+  <button id="btnBackupTop" title="立刻把目前的字幕與彙整存到 Google 雲端硬碟">☁ 立即備份</button>
   <button id="btnRec" class="primary">開始聆聽</button>
 </header>
 
@@ -168,7 +169,7 @@
   <button id="btnExport">下載 Markdown</button>
   <button id="btnCopy">複製全部</button>
   <button id="btnClear">清除本場</button>
-  <span class="mute" style="align-self:center">版本 2026-12-11c</span>
+  <span class="mute" style="align-self:center">版本 2026-12-11d</span>
 </div>
 
 <script>
@@ -656,6 +657,7 @@ $('btnSum').onclick = async ()=>{
     return;
   }
   $('err').textContent='';
+  linkedBackup();                    // 一按下就先把逐字稿存到雲端，彙整失敗也不怕
   const mode = $('mode').value;
   const transcript = S.segs.map(g=>`[${g.time}]${LANG_NAME[g.lang]?'（'+LANG_NAME[g.lang]+'）':''} ${g.en}`).join('\n');
   const modeHint = mode==='meeting' ? '這是一場會議討論。' : mode==='talk' ? '這是一場演講／研討會。' :
@@ -705,10 +707,11 @@ ${transcript}`;
       got = txt.length; phase = '正在寫出彙整內容（下方即時顯示）';
       $('summary').style.display='block'; $('summary').innerHTML = md(txt);
     }});
-    save(); render(); driveBackup();
+    save(); render(); linkedBackup();   // 彙整完成再存一次（含彙整內容）
     box.innerHTML = `✅ 彙整完成，共花 ${Math.round((Date.now()-t0)/1000)} 秒`;
     $('summary').scrollIntoView({behavior:'smooth'});
   }catch(e){
+    linkedBackup();
     box.innerHTML = `❌ 彙整沒有完成：${esc(e.message)}<br><span class="mute">逐字稿都還在，可以直接再按「結束並彙整」重試。</span>`;
     if(!S.summary) render();
   }
@@ -751,12 +754,13 @@ async function driveFolder(){
   try{ localStorage.setItem('lt_driveFolder', f.id); }catch(e){}
   return f.id;
 }
+let backupAgain = false;
 async function driveBackup(interactive){
-  if(backingUp) return;
+  if(backingUp){ backupAgain = true; return; }   // 正在備份：結束後馬上再補一次，確保最新內容有存到
   if(!interactive && ($('driveAuto').value!=='on' || !$('gClientId').value.trim() || !localStorage.getItem('lt_driveLinked'))) return;
   if(!S.segs.length && !S.summary){ if(interactive) driveMsg('還沒有內容可以備份'); return; }
   if(!interactive && !dirty) return;
-  backingUp = true; paintDrive('☁ 備份中⋯');
+  backingUp = true; paintDrive('☁ 備份中⋯'); $('btnBackupTop').textContent='☁ 備份中⋯';
   try{
     await driveToken(interactive);
     const md = toMarkdown(), when = S.started ? new Date(S.started) : new Date();
@@ -773,19 +777,26 @@ async function driveBackup(interactive){
       S.driveFileId = f.id;
     }
     dirty = false; lastBackup = Date.now(); driveFails = 0; save(); dirty = false;
+    topBtn('☁ 已備份 ✓');
     $('driveAlarm').style.display='none';
     paintDrive();
   }catch(e){
     driveFails++;
-    paintDrive('☁ 備份失敗');
+    paintDrive('☁ 備份失敗'); topBtn('☁ 備份失敗');
     if(interactive || driveFails >= 1){
       $('driveAlarm').style.display='block';
       $('driveAlarm').innerHTML = `⚠ <b>雲端硬碟備份失敗</b>：${esc(e.message)}<br>
         <span style="font-size:13px">字幕仍存在這台裝置上，但目前沒有雲端備份${lastBackup?'（上次成功：'+new Date(lastBackup).toLocaleTimeString('zh-TW',{hour12:false})+'）':''}。</span><br>
         <button onclick="driveBackup(true)">重新連結並備份</button><button onclick="$('btnExport').click()">先下載 Markdown</button><button onclick="$('driveAlarm').style.display='none'">稍後再說</button>`;
     }
-  }finally{ backingUp = false; }
+  }finally{
+    backingUp = false;
+    if(backupAgain){ backupAgain = false; dirty = true; driveBackup(interactive); }
+  }
 }
+// 已連結雲端硬碟時才備份（可在權杖過期時順便更新）；沒連結的裝置不會跳出 Google 視窗
+function linkedBackup(){ if($('driveAuto').value==='on' && localStorage.getItem('lt_driveLinked') && $('gClientId').value.trim()) driveBackup(true); }
+function topBtn(t){ const b=$('btnBackupTop'); b.textContent=t; clearTimeout(topBtn.t); topBtn.t=setTimeout(()=>b.textContent='☁ 立即備份', 2500); }
 function driveMsg(t){ $('driveInfo').textContent = t; }
 function paintDrive(t){
   const linked = !!localStorage.getItem('lt_driveLinked') && $('gClientId').value.trim();
@@ -795,6 +806,7 @@ function paintDrive(t){
 }
 $('btnDrive').onclick = async ()=>{ try{ gTok=null; localStorage.removeItem('lt_driveLinked'); await driveToken(true); await driveFolder(); driveMsg('✅ 已連結，之後會自動備份'); driveBackup(true); }catch(e){ driveMsg('❌ '+e.message); } };
 $('btnDriveNow').onclick = ()=> driveBackup(true);
+$('btnBackupTop').onclick = ()=> driveBackup(true);
 $('driveAuto').addEventListener('change', ()=>paintDrive());
 setInterval(()=>{ if(Date.now()-lastBackup >= (+$('driveMin').value||2)*60000) driveBackup(false); }, 20000);
 // 權杖快過期時，趁使用者下一次點畫面順手更新，避免整點跳警告
