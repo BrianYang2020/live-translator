@@ -47,6 +47,7 @@
   .langs{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
   .langs button{border:0;border-radius:0;padding:8px 11px}
   .langs button.on{background:var(--ink);color:var(--bg);font-weight:600}
+  h4{margin:14px 0 2px;font-size:14px}
   .tag{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:6px;padding:0 5px;margin-left:6px}
 </style>
 </head>
@@ -54,7 +55,7 @@
 <header>
   <h1>🎙 即時字幕翻譯＋會議彙整</h1>
   <span class="langs" title="講者換語言時點一下">
-    <button data-l="en">EN</button><button data-l="zh-TW">中文</button><button data-l="ms-MY">Malay</button>
+    <button data-l="auto" id="btnAuto" title="雲端轉錄自動判斷語言（可處理中英馬混雜）">自動</button><button data-l="en">EN</button><button data-l="zh-TW">中文</button><button data-l="ms-MY">Malay</button>
   </span>
   <button id="btnRec" class="primary">開始聆聽</button>
 </header>
@@ -62,9 +63,30 @@
 <main>
 <details class="settings" id="settingsBox">
   <summary>設定（第一次使用請填 API Key）</summary>
+  <h4>① API Key（只存在這台裝置的瀏覽器，三家擇一或都填）</h4>
   <div class="grid">
-    <div><label>Anthropic API Key（只存在這台裝置的瀏覽器）</label><input id="apiKey" type="password" placeholder="sk-ant-..."></div>
-    <div><label>英文口音（按 EN 時使用）</label>
+    <div><label>Anthropic（Claude）</label><input id="apiKey" type="password" placeholder="sk-ant-..."></div>
+    <div><label>OpenAI</label><input id="keyOpenAI" type="password" placeholder="sk-..."></div>
+    <div><label>Google Gemini</label><input id="keyGemini" type="password" placeholder="AIza..."></div>
+  </div>
+  <h4>② 聲音來源與語音辨識</h4>
+  <div class="grid">
+    <div><label>聲音來源</label>
+      <select id="src">
+        <option value="mic">麥克風（現場、實體會議）</option>
+        <option value="system">電腦聲音／音效卡（Zoom、Meet、YouTube、直播）</option>
+      </select></div>
+    <div><label>語音辨識引擎</label>
+      <select id="engine">
+        <option value="browser">瀏覽器內建（免費，只能用麥克風，有即時逐字）</option>
+        <option value="gemini">Gemini 雲端轉錄（便宜，可多語混雜）</option>
+        <option value="openai">OpenAI 雲端轉錄（gpt-transcribe）</option>
+      </select></div>
+    <div class="cloudOnly micOnly"><label>麥克風裝置（雲端轉錄時可選）</label><select id="micDevice"><option value="">系統預設</option></select></div>
+    <div class="cloudOnly"><label>轉錄模型</label><input id="sttModel" list="sttList" placeholder="依引擎自動帶入">
+      <datalist id="sttList"></datalist></div>
+    <div class="cloudOnly"><label>雲端轉錄每段最長秒數（停頓會提早切段）</label><input id="segSec" type="number" min="5" max="30" value="12"></div>
+    <div class="browserOnly"><label>英文口音（按 EN 時使用）</label>
       <select id="lang">
         <option value="en-IN">英文（印度口音）en-IN</option>
         <option value="en-US">英文（美國）en-US</option>
@@ -72,17 +94,28 @@
         <option value="en-SG">英文（新加坡）en-SG</option>
         <option value="en-AU">英文（澳洲）en-AU</option>
       </select></div>
-    <div><label>即時翻譯模型</label>
-      <select id="mTrans">
-        <option value="claude-haiku-5-5">Haiku 5.5（最省，約 US$0.1／小時）</option>
-        <option value="claude-sonnet-5-5">Sonnet 5.5（更順，約 US$1／小時）</option>
-      </select></div>
-    <div><label>最後彙整模型</label>
-      <select id="mSum">
-        <option value="claude-opus-5-5">Opus 5.5（最強，每次約 US$0.1–0.3）</option>
-        <option value="claude-sonnet-5-5">Sonnet 5.5</option>
-        <option value="claude-haiku-5-5">Haiku 5.5</option>
-      </select></div>
+    <div class="browserOnly"><label>每段送翻譯的長度（字數，越短越即時）</label><input id="chunkWords" type="number" min="8" max="80" value="25"></div>
+  </div>
+  <div class="mute" id="srcNote" style="margin-top:6px"></div>
+  <h4>③ 翻譯與彙整模型</h4>
+  <div class="grid">
+    <div><label>即時翻譯</label><select id="mTrans">
+      <option value="claude:claude-haiku-5-5">Claude Haiku 5.5（最省）</option>
+      <option value="claude:claude-sonnet-5-5">Claude Sonnet 5.5</option>
+      <option value="gemini:gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite（便宜）</option>
+      <option value="gemini:gemini-3.5-flash">Gemini 3.5 Flash</option>
+      <option value="openai:gpt-6.1-terra">OpenAI gpt-6.1-terra</option>
+      <option value="openai:gpt-6.2-sol">OpenAI gpt-6.2-sol</option>
+    </select></div>
+    <div><label>最後彙整</label><select id="mSum">
+      <option value="claude:claude-opus-5-5">Claude Opus 5.5（最強）</option>
+      <option value="claude:claude-sonnet-5-5">Claude Sonnet 5.5</option>
+      <option value="claude:claude-haiku-5-5">Claude Haiku 5.5</option>
+      <option value="gemini:gemini-3.1-pro-preview">Gemini 3.1 Pro（預覽版）</option>
+      <option value="gemini:gemini-3.5-flash">Gemini 3.5 Flash</option>
+      <option value="openai:gpt-6.2-astra">OpenAI gpt-6.2-astra（旗艦）</option>
+      <option value="openai:gpt-6.2-sol">OpenAI gpt-6.2-sol</option>
+    </select></div>
     <div><label>場合</label>
       <select id="mode">
         <option value="auto">自動判斷</option>
@@ -91,11 +124,10 @@
       </select></div>
     <div><label>講者背景（多語夾雜提示）</label>
       <select id="mixHint">
-        <option value="none">一般（純英文）</option>
+        <option value="none">一般</option>
         <option value="sgmy">新加坡／馬來西亞（可能夾中文、馬來文、福建話、粵語）</option>
         <option value="in">印度（可能夾印地語等）</option>
       </select></div>
-    <div><label>每段送翻譯的長度（字數，越短越即時）</label><input id="chunkWords" type="number" min="8" max="80" value="25"></div>
     <div style="grid-column:1/-1"><label>主題／專有名詞提示（幫忙修正辨識錯字，例如：Google Cloud, Gemini, Vertex AI, BigQuery）</label><textarea id="glossary" placeholder="研討會名稱、講者姓名、產品名稱⋯"></textarea></div>
   </div>
 </details>
@@ -122,16 +154,21 @@
   <button id="btnExport">下載 Markdown</button>
   <button id="btnCopy">複製全部</button>
   <button id="btnClear">清除本場</button>
-  <span class="mute" style="align-self:center">版本 2026-11-25c</span>
+  <span class="mute" style="align-self:center">版本 2026-12-11</span>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
-const PRICE = { // US$ per 1M tokens [input, output]
-  'claude-haiku-5-5':[0.10,0.50], 'claude-sonnet-5-5':[2,10], 'claude-opus-5-5':[4,20]
+// 價格：US$／百萬 token [輸入, 輸出]；查不到價格的模型不計入花費
+const PRICE = {
+  'claude:claude-haiku-5-5':[0.10,0.50], 'claude:claude-sonnet-5-5':[2,10], 'claude:claude-opus-5-5':[4,20],
+  'gemini:gemini-3.1-flash-lite':[0.25,1.5], 'gemini:gemini-3.5-flash':[1.5,9], 'gemini:gemini-3.1-pro-preview':[2,12],
+  'openai:gpt-6.2-sol':[2,10], 'openai:gpt-6.2-astra':[8,40]
 };
-const SETTINGS = ['apiKey','lang','mTrans','mSum','mode','mixHint','chunkWords','glossary'];
-const LANG_NAME = {'zh-TW':'中文','ms-MY':'馬來文'};
+const AUDIO_PRICE = { 'gemini:gemini-3.1-flash-lite':[0.5,1.5], 'gemini:gemini-3.5-flash':[1.5,9] };
+const STT_MODELS = { gemini:['gemini-3.1-flash-lite','gemini-3.5-flash'], openai:['gpt-transcribe','whisper-1'] };
+const SETTINGS = ['apiKey','keyOpenAI','keyGemini','src','engine','micDevice','sttModel','segSec','lang','mTrans','mSum','mode','mixHint','chunkWords','glossary'];
+const LANG_NAME = {'zh-TW':'中文','ms-MY':'馬來文','auto':'自動'};
 const MIX = {
   none:'',
   sgmy:`講者是新加坡／馬來西亞人，常在英文中夾雜華語、馬來文、福建話、粵語與 Singlish 語助詞（lah、leh、meh、lor）。英文辨識器會把非英文的詞誤拼成發音相近的英文字，請依發音與上下文還原原意（例如 "chop" 佔位、"makan" 吃、"kiasu" 怕輸、"paiseh" 不好意思）。`,
@@ -150,27 +187,35 @@ function load(k){ try{return JSON.parse(localStorage.getItem(k))}catch(e){return
 function save(){ try{localStorage.setItem('lt_session', JSON.stringify(S))}catch(e){} }
 function monthKey(){ const d=new Date(); return 'lt_cost_'+d.getFullYear()+'_'+(d.getMonth()+1); }
 
+// 舊版存的模型沒有 provider 前綴，補上 claude:
+['mTrans','mSum'].forEach(id=>{ const v=localStorage.getItem('lt_'+id); if(v && !v.includes(':')) localStorage.setItem('lt_'+id,'claude:'+v); });
 SETTINGS.forEach(id=>{
-  const v = localStorage.getItem('lt_'+id); if(v!==null) $(id).value=v;
+  const v = localStorage.getItem('lt_'+id);
+  if(v!==null){ if(id==='micDevice' && v){ const o=document.createElement('option'); o.value=v; o.textContent='（上次選的麥克風）'; $(id).appendChild(o); } $(id).value=v; }
   $(id).addEventListener('change',()=>{ try{localStorage.setItem('lt_'+id,$(id).value)}catch(e){} });
 });
-if(!$('apiKey').value) $('settingsBox').open = true;
+const KEY_ID = {claude:'apiKey', openai:'keyOpenAI', gemini:'keyGemini'};
+const KEY_NAME = {claude:'Anthropic（Claude）', openai:'OpenAI', gemini:'Google Gemini'};
+const keyOf = prov => $(KEY_ID[prov]).value.trim();
+if(!keyOf('claude') && !keyOf('openai') && !keyOf('gemini')) $('settingsBox').open = true;
 
 // ---------- 一鍵切換辨識語言 ----------
 let curLang = localStorage.getItem('lt_curLang') || 'zh-TW';   // 預設中文；'en' = 用設定裡選的英文口音；會記住上次選的
-const realLang = ()=> curLang==='en' ? $('lang').value : curLang;
+const realLang = ()=> curLang==='en' ? $('lang').value : curLang==='auto' ? 'zh-TW' : curLang;   // 給瀏覽器內建辨識用
+const isCloud = ()=> $('engine').value!=='browser';
 function paintLangs(){ document.querySelectorAll('.langs button').forEach(b=>b.classList.toggle('on', b.dataset.l===curLang)); }
 document.querySelectorAll('.langs button').forEach(b=> b.onclick = ()=>{
   if(b.dataset.l===curLang) return;
   curLang = b.dataset.l; paintLangs();
   try{ localStorage.setItem('lt_curLang', curLang); }catch(e){}
   if(listening){
+    if(isCloud()){ cutSegment(true); paintState(); return; }   // 雲端：目前這段先送出，下一段用新語言
     flush();                                  // 前一種語言的內容先送出
-    $('recState').textContent='聆聽中（'+realLang()+'）';
+    paintState();
     try{ rec.abort(); }catch(e){}             // onend 會用新語言自動重啟
   }
 });
-$('lang').addEventListener('change', ()=>{ if(listening && curLang==='en'){ try{rec.abort()}catch(e){} } });
+$('lang').addEventListener('change', ()=>{ if(listening && !isCloud() && curLang==='en'){ try{rec.abort()}catch(e){} } });
 paintLangs();
 
 // ---------- rendering ----------
@@ -180,7 +225,7 @@ function render(){
     <div class="en">${esc(g.en)}</div>
     <div class="zh ${g.zh?'':'wait'}">${g.zh?esc(g.zh):(g.err?'⚠ 翻譯失敗：'+esc(g.err):'翻譯中⋯')}</div></div>`).join('');
   $('nSeg').textContent = S.segs.length;
-  $('cost').textContent = S.cost.toFixed(3);
+  $('cost').textContent = S.cost.toFixed(3) + (S.uncounted?'（'+S.uncounted+' 未計）':'');
   $('costMonth').textContent = (+localStorage.getItem(monthKey())||0).toFixed(2);
   if(S.summary){ $('summary').style.display='block'; $('summary').innerHTML = md(S.summary); }
   else $('summary').style.display='none';
@@ -195,52 +240,85 @@ function scrollBottom(force){
   follow = true; $('btnLatest').style.display='none';
 }
 
-// ---------- Claude API ----------
-function addCost(model, inTok, outTok){
-  const p = PRICE[model] || [0,0];
+// ---------- 模型呼叫（Claude / OpenAI / Gemini） ----------
+function addCost(spec, inTok, outTok, table){
+  const p = (table||PRICE)[spec];
+  if(!p){ S.uncounted = spec.split(':')[0]==='openai' ? 'OpenAI' : spec; return; }
   const c = (inTok*p[0] + outTok*p[1])/1e6;
   S.cost += c;
   try{ localStorage.setItem(monthKey(), ((+localStorage.getItem(monthKey())||0)+c).toString()); }catch(e){}
 }
+function parseSpec(spec){ const i = spec.indexOf(':'); return i<0 ? ['claude',spec] : [spec.slice(0,i), spec.slice(i+1)]; }
+function needKey(prov){ if(!keyOf(prov)) throw new Error(`請先在設定填入 ${KEY_NAME[prov]} 的 API Key`); return keyOf(prov); }
+
+// 逐段讀 SSE，每個 data: JSON 交給 onData
+async function readSSE(r, onData){
+  const rd = r.body.getReader(), dec = new TextDecoder(); let buf='';
+  while(true){
+    const {done, value} = await rd.read(); if(done) break;
+    buf += dec.decode(value, {stream:true}).replace(/\r\n/g,'\n');
+    let i;
+    while((i = buf.indexOf('\n\n')) >= 0){
+      const ev = buf.slice(0,i); buf = buf.slice(i+2);
+      const data = ev.split('\n').filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trim()).join('');
+      if(!data || data==='[DONE]') continue;
+      let d; try{ d = JSON.parse(data); }catch(e){ continue; }
+      onData(d);
+    }
+  }
+}
+async function errMsg(r){ let m='HTTP '+r.status; try{ const j=await r.json(); m = j.error?.message || j.message || m; }catch(e){} return m; }
+
 // opts: {timeoutMs, signal, onText}；有 onText 就用串流，邊收邊回報
-async function claude(model, system, user, maxTokens, opts={}){
-  const key = $('apiKey').value.trim();
-  if(!key) throw new Error('請先在設定填入 API Key');
+async function llm(spec, system, user, maxTokens, opts={}){
+  const [prov, model] = parseSpec(spec); const key = needKey(prov);
   const ctrl = new AbortController();
   const timer = opts.timeoutMs ? setTimeout(()=>ctrl.abort('timeout'), opts.timeoutMs) : null;
   if(opts.signal) opts.signal.addEventListener('abort', ()=>ctrl.abort('cancel'));
-  const stream = !!opts.onText;
+  const stream = !!opts.onText; let text='', inTok=0, outTok=0;
+  const push = t=>{ if(!t) return; text += t; opts.onText && opts.onText(text); };
   try{
-    const r = await fetch('https://api.anthropic.com/v1/messages',{
-      method:'POST', signal: ctrl.signal,
-      headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01',
-               'anthropic-dangerous-direct-browser-access':'true'},
-      body: JSON.stringify({model, max_tokens:maxTokens, system, stream, messages:[{role:'user',content:user}]})
-    });
-    if(!r.ok){ let m='HTTP '+r.status; try{ m=(await r.json()).error?.message||m }catch(e){} throw new Error(m); }
-    if(!stream){
-      const j = await r.json();
-      addCost(model, j.usage.input_tokens, j.usage.output_tokens);
-      return j.content.map(b=>b.text||'').join('').trim();
-    }
-    // 串流：逐段讀 SSE
-    const rd = r.body.getReader(), dec = new TextDecoder();
-    let buf='', text='', inTok=0, outTok=0;
-    while(true){
-      const {done, value} = await rd.read(); if(done) break;
-      buf += dec.decode(value, {stream:true});
-      let i;
-      while((i = buf.indexOf('\n\n')) >= 0){
-        const ev = buf.slice(0,i); buf = buf.slice(i+2);
-        const line = ev.split('\n').find(l=>l.startsWith('data:')); if(!line) continue;
-        let d; try{ d = JSON.parse(line.slice(5)); }catch(e){ continue; }
+    let r;
+    if(prov==='claude'){
+      r = await fetch('https://api.anthropic.com/v1/messages',{ method:'POST', signal:ctrl.signal,
+        headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+        body: JSON.stringify({model, max_tokens:maxTokens, system, stream, messages:[{role:'user',content:user}]}) });
+      if(!r.ok) throw new Error(await errMsg(r));
+      if(!stream){ const j=await r.json(); inTok=j.usage.input_tokens; outTok=j.usage.output_tokens; text=j.content.map(b=>b.text||'').join(''); }
+      else await readSSE(r, d=>{
         if(d.type==='message_start') inTok = d.message?.usage?.input_tokens||0;
-        else if(d.type==='content_block_delta' && d.delta?.text){ text += d.delta.text; opts.onText(text); }
+        else if(d.type==='content_block_delta') push(d.delta?.text);
         else if(d.type==='message_delta') outTok = d.usage?.output_tokens||outTok;
         else if(d.type==='error') throw new Error(d.error?.message||'串流錯誤');
-      }
-    }
-    addCost(model, inTok, outTok);
+      });
+    } else if(prov==='openai'){
+      // OpenAI 新模型會先「思考」，思考也算在上限內，所以上限給寬一點
+      r = await fetch('https://api.openai.com/v1/responses',{ method:'POST', signal:ctrl.signal,
+        headers:{'content-type':'application/json','authorization':'Bearer '+key},
+        body: JSON.stringify({model, instructions:system, input:user, max_output_tokens:Math.max(maxTokens,4000)*4, stream}) });
+      if(!r.ok) throw new Error(await errMsg(r));
+      const grab = j=>{ inTok=j.usage?.input_tokens||0; outTok=j.usage?.output_tokens||0;
+        return (j.output||[]).filter(o=>o.type==='message').flatMap(o=>o.content||[]).map(c=>c.text||'').join(''); };
+      if(!stream){ text = grab(await r.json()); }
+      else await readSSE(r, d=>{
+        if(d.type==='response.output_text.delta') push(d.delta);
+        else if(d.type==='response.completed'){ const t=grab(d.response); if(!text) push(t); }
+        else if(d.type==='error' || d.type==='response.failed') throw new Error(d.error?.message || d.response?.error?.message || 'OpenAI 回傳錯誤');
+      });
+    } else if(prov==='gemini'){
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:${stream?'streamGenerateContent?alt=sse':'generateContent'}`;
+      const parts = Array.isArray(user) ? user : [{text:user}];
+      r = await fetch(url,{ method:'POST', signal:ctrl.signal,
+        headers:{'content-type':'application/json','x-goog-api-key':key},
+        body: JSON.stringify({ systemInstruction:{parts:[{text:system}]}, contents:[{role:'user',parts}],
+                               generationConfig:{maxOutputTokens:Math.max(maxTokens,4000)*4} }) });
+      if(!r.ok) throw new Error(await errMsg(r));
+      const take = j=>{ const u=j.usageMetadata; if(u){ inTok=u.promptTokenCount||inTok; outTok=(u.candidatesTokenCount||0)+(u.thoughtsTokenCount||0); }
+        return (j.candidates?.[0]?.content?.parts||[]).filter(x=>!x.thought).map(x=>x.text||'').join(''); };
+      if(!stream){ text = take(await r.json()); }
+      else await readSSE(r, d=>{ if(d.error) throw new Error(d.error.message); push(take(d)); });
+    } else throw new Error('不認得的模型：'+spec);
+    addCost(spec, inTok, outTok, opts.priceTable);
     return text.trim();
   }catch(e){
     if(ctrl.signal.aborted) throw new Error(ctrl.signal.reason==='timeout' ? '等太久沒有回應（逾時）' : '已取消');
@@ -254,6 +332,7 @@ function translate(seg){
   const gl = $('glossary').value.trim();
   const src = seg.lang==='zh-TW' ? '這段是中文（華語）的語音辨識稿，請修正同音錯字、整理成通順的台灣繁體中文（簡體轉繁體）'
             : seg.lang==='ms-MY' ? '這段是馬來文的語音辨識稿，請翻成台灣繁體中文'
+            : seg.lang==='auto' ? '這段語音辨識稿可能是中文、英文、馬來文或混雜，請翻成／整理成通順的台灣繁體中文'
             : '這段是英文的語音辨識稿，請翻成台灣繁體中文';
   const sys = `你是同步口譯員。${src}。
 - 辨識稿可能因口音而有錯字或斷句錯誤，請依上下文推斷講者原意再翻譯。
@@ -263,7 +342,7 @@ ${mixRule()}
 ${gl?'主題與專有名詞：'+gl:''}`;
   const user = (ctx?`【前文，僅供理解，不要翻】${ctx}\n\n`:'') + `【請翻譯這段】${seg.en}`;
   queue = queue.then(async()=>{
-    try{ seg.zh = await claude($('mTrans').value, sys, user, 600, {timeoutMs:30000}); seg.err=null; }
+    try{ seg.zh = await llm($('mTrans').value, sys, user, 600, {timeoutMs:45000}); seg.err=null; }
     catch(e){ seg.err = e.message; $('err').textContent = e.message; }
     save(); render(); scrollBottom();
   });
@@ -272,7 +351,10 @@ ${gl?'主題與專有名詞：'+gl:''}`;
 function flush(){
   const text = pending.trim(); pending = '';
   if(!text) return;
-  const seg = {time:new Date().toLocaleTimeString('zh-TW',{hour12:false}), en:text, zh:'', lang:curLang};
+  addSeg(text, new Date(), curLang);
+}
+function addSeg(text, when, lang){
+  const seg = {time:when.toLocaleTimeString('zh-TW',{hour12:false}), en:text, zh:'', lang};
   S.segs.push(seg); save(); render(); scrollBottom();
   translate(seg);
 }
@@ -288,7 +370,8 @@ function heard(){ lastSound = Date.now(); $('micWarn').style.display='none'; }
 function checkSilence(){
   if(!listening) return;
   const s = Math.round((Date.now()-lastSound)/1000);
-  if(s >= 10){ $('micWarn').style.display='block'; $('micWarn').innerHTML = `⚠ 已經 <b>${s}</b> 秒沒收到聲音。若講者正在說話，代表麥克風有問題。${MIC_HELP}`; }
+  if(s >= 10){ const help = isCloud() ? ($('src').value==='system' ? '請確認分享時有勾選「分享音訊」，且那個分頁／程式正在播放聲音。' : '請到設定的「麥克風裝置」改選正確的麥克風。') : MIC_HELP;
+    $('micWarn').style.display='block'; $('micWarn').innerHTML = `⚠ 已經 <b>${s}</b> 秒沒收到聲音。若正在播放或說話，代表收音有問題。${help}`; }
 }
 async function startMeter(){
   if(isMobile || !navigator.mediaDevices?.getUserMedia) return;
@@ -315,11 +398,8 @@ function stopMeter(){
 
 // ---------- speech recognition ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-function startRec(){
+function startBrowserRec(){
   if(!SR){ $('err').textContent='這個瀏覽器不支援語音辨識，請用 Chrome（電腦或 Android）或 iPhone Safari'; return; }
-  if(!$('apiKey').value.trim()){ $('settingsBox').open=true; $('err').textContent='請先填 API Key'; return; }
-  $('err').textContent='';
-  if(!S.started) S.started = new Date().toISOString();
   rec = new SR(); rec.lang = realLang(); rec.continuous = true; rec.interimResults = true;
   rec.onsoundstart = heard;
   rec.onresult = e=>{
@@ -345,18 +425,188 @@ function startRec(){
   // 停頓 6 秒或累積超過 15 秒就送出，不用等滿字數
   flushTimer = setInterval(()=>{ if(pending && Date.now()-pendingSince>15000) flush(); checkSilence(); }, 1000);
   rec.onspeechend = ()=> setTimeout(()=>{ if(pending) flush(); }, 6000);
+}
+
+
+// ---------- 雲端轉錄：自己收音、依停頓切段、送 Gemini／OpenAI ----------
+let cap = null;          // {stream, ctx, proc, chunks, samples, rate, voiced, lastVoice, startAt}
+let sttQueue = Promise.resolve(), sttWaiting = 0;
+const VOICE = 0.02;      // 超過這個音量視為有人說話
+
+async function getSystemAudio(){
+  if(!navigator.mediaDevices?.getDisplayMedia) throw new Error('這個瀏覽器不支援擷取電腦聲音，請用電腦版 Chrome 或 Edge');
+  const st = await navigator.mediaDevices.getDisplayMedia({video:true,
+    audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}, systemAudio:'include'});
+  if(!st.getAudioTracks().length){ st.getTracks().forEach(t=>t.stop());
+    throw new Error('沒有取得聲音：分享時請勾選「分享分頁音訊」或「分享系統音訊」'); }
+  return st;
+}
+async function startCloudRec(){
+  const prov = $('engine').value; needKey(prov);
+  let stream;
+  if($('src').value==='system') stream = await getSystemAudio();
+  else { const id = $('micDevice').value;
+    stream = await navigator.mediaDevices.getUserMedia({audio: id ? {deviceId:{exact:id}} : true}); populateMics(); }
+  const tr = stream.getAudioTracks()[0];
+  tr.addEventListener('ended', ()=>{ if(listening) stopRec(); });
+  $('micBox').style.display='inline'; $('micName').textContent = tr.label || ($('src').value==='system'?'電腦聲音':'麥克風');
+  if($('src').value==='mic' && /virtual|cast audio|teams|parallels|blackhole|zoom|loopback/i.test(tr.label)){
+    $('micWarn').style.display='block';
+    $('micWarn').innerHTML = `⚠ 目前用的麥克風是「<b>${esc(tr.label)}</b>」，這通常是虛擬裝置，收不到現場聲音。請到設定的「麥克風裝置」改選內建麥克風。`;
+  }
+  const ctx = new AudioContext(); try{ await ctx.resume(); }catch(e){}
+  const node = ctx.createMediaStreamSource(new MediaStream([tr]));
+  const proc = ctx.createScriptProcessor(4096,1,1), mute = ctx.createGain(); mute.gain.value = 0;
+  node.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+  cap = {stream, ctx, proc, chunks:[], samples:0, rate:ctx.sampleRate, voiced:false, lastVoice:0, startAt:new Date()};
+  proc.onaudioprocess = e=>{
+    if(!cap) return;
+    const d = new Float32Array(e.inputBuffer.getChannelData(0)); let pk=0;
+    for(const v of d) pk = Math.max(pk, Math.abs(v));
+    $('micLvl').style.width = Math.min(100, pk*250)+'%';
+    if(!cap.chunks.length) cap.startAt = new Date();
+    cap.chunks.push(d); cap.samples += d.length;
+    const now = Date.now(), dur = cap.samples/cap.rate;
+    if(pk > VOICE){ cap.voiced = true; cap.lastVoice = now; heard(); }
+    if(!cap.voiced && dur > 1.5){            // 沒人說話：只留最後 0.5 秒當開頭，避免切掉第一個字
+      while(cap.samples - cap.chunks[0].length > cap.rate*0.5){ cap.samples -= cap.chunks.shift().length; }
+      cap.startAt = new Date();
+    }
+    const maxSec = Math.min(30, Math.max(5, +$('segSec').value||12));
+    if(cap.voiced && ((dur >= 4 && now - cap.lastVoice > 700) || dur >= maxSec)) cutSegment();
+    paintLive();
+  };
+}
+function paintLive(){
+  if(!cap){ $('live').style.display = sttWaiting?'block':'none'; if(sttWaiting) $('liveEn').textContent = `⏳ 最後 ${sttWaiting} 段轉錄中⋯`; return; }
+  const dur = cap.samples/cap.rate;
+  $('live').style.display='block';
+  $('liveEn').textContent = (cap.voiced ? `🎧 收音中⋯ 這段 ${dur.toFixed(0)} 秒` : '🎧 等待聲音⋯') + (sttWaiting ? `｜${sttWaiting} 段轉錄中` : '');
+}
+function cutSegment(force){
+  if(!cap || !cap.samples) return;
+  const chunks = cap.chunks, rate = cap.rate, voiced = cap.voiced, when = cap.startAt, lang = curLang;
+  cap.chunks = []; cap.samples = 0; cap.voiced = false;
+  if(!voiced) return;                        // 整段沒聲音就不送，省錢也避免亂轉錄
+  const wav = toWav(chunks, rate);
+  sttWaiting++; paintLive();
+  sttQueue = sttQueue.then(async()=>{
+    try{ const t = await transcribe(wav, lang); if(t) addSeg(t, when, lang); $('err').textContent=''; }
+    catch(e){ $('err').textContent = '轉錄失敗：'+e.message; }
+    sttWaiting--; paintLive();
+  });
+}
+// 合併、降到 16kHz 單聲道、包成 WAV
+function toWav(chunks, rate){
+  const n = chunks.reduce((a,c)=>a+c.length,0), all = new Float32Array(n); let o=0;
+  for(const c of chunks){ all.set(c,o); o+=c.length; }
+  const ratio = rate/16000, len = Math.floor(n/ratio), pcm = new Int16Array(len);
+  for(let i=0;i<len;i++){ const s=Math.floor(i*ratio), e=Math.min(n, Math.floor((i+1)*ratio)); let sum=0;
+    for(let k=s;k<e;k++) sum+=all[k]; const v = Math.max(-1, Math.min(1, sum/Math.max(1,e-s))); pcm[i] = v<0 ? v*0x8000 : v*0x7fff; }
+  const buf = new ArrayBuffer(44 + pcm.length*2), dv = new DataView(buf);
+  const w = (p,s)=>{ for(let i=0;i<s.length;i++) dv.setUint8(p+i, s.charCodeAt(i)); };
+  w(0,'RIFF'); dv.setUint32(4, 36+pcm.length*2, true); w(8,'WAVE'); w(12,'fmt '); dv.setUint32(16,16,true);
+  dv.setUint16(20,1,true); dv.setUint16(22,1,true); dv.setUint32(24,16000,true); dv.setUint32(28,32000,true);
+  dv.setUint16(32,2,true); dv.setUint16(34,16,true); w(36,'data'); dv.setUint32(40, pcm.length*2, true);
+  new Int16Array(buf, 44).set(pcm);
+  return new Blob([buf], {type:'audio/wav'});
+}
+const LANG_HINT = {en:'英文', 'zh-TW':'中文（請用繁體字）', 'ms-MY':'馬來文'};
+async function transcribe(wav, lang){
+  const prov = $('engine').value, model = $('sttModel').value.trim() || STT_MODELS[prov][0];
+  const gl = $('glossary').value.trim();
+  if(prov==='gemini'){
+    const b64 = await new Promise((ok,bad)=>{ const fr=new FileReader(); fr.onload=()=>ok(fr.result.split(',')[1]); fr.onerror=bad; fr.readAsDataURL(wav); });
+    const hint = LANG_HINT[lang] ? `講者主要說${LANG_HINT[lang]}。` : '講者可能說中文、英文、馬來文或混雜，照原語言轉錄，中文用繁體字。';
+    const t = await llm('gemini:'+model,
+      `你是逐字稿轉錄員。把音訊逐字轉錄成文字，保留原本的語言，不要翻譯、不要摘要、不要加說明或時間碼。${hint}${gl?'可能出現的專有名詞：'+gl:''}聽不到人說話就只輸出 [無語音]。`,
+      [{text:'請轉錄這段音訊：'},{inlineData:{mimeType:'audio/wav', data:b64}}], 1000, {timeoutMs:60000, priceTable:AUDIO_PRICE});
+    return t.replace(/\[無語音\]/g,'').trim();
+  }
+  // OpenAI
+  const key = needKey('openai'), fd = new FormData();
+  fd.append('file', wav, 'audio.wav'); fd.append('model', model); fd.append('response_format','json');
+  if(gl) fd.append('prompt', gl.slice(0,400));
+  const iso = {en:'en','zh-TW':'zh','ms-MY':'ms'}[lang];
+  if(iso && model!=='gpt-transcribe') fd.append('language', iso);   // gpt-transcribe 自動判斷語言，較能處理混雜
+  const ctrl = new AbortController(), tm = setTimeout(()=>ctrl.abort(), 60000);
+  try{
+    const r = await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST', headers:{authorization:'Bearer '+key}, body:fd, signal:ctrl.signal});
+    if(!r.ok) throw new Error(await errMsg(r));
+    S.uncounted = 'OpenAI 轉錄';
+    return ((await r.json()).text||'').trim();
+  }catch(e){ if(ctrl.signal.aborted) throw new Error('轉錄逾時'); if(e instanceof TypeError) throw new Error('網路連線失敗'); throw e; }
+  finally{ clearTimeout(tm); }
+}
+function stopCloudRec(){
+  if(!cap) return;
+  cutSegment(true);
+  try{ cap.proc.disconnect(); cap.stream.getTracks().forEach(t=>t.stop()); cap.ctx.close(); }catch(e){}
+  cap = null;
+}
+
+// ---------- 開始／停止（依引擎分流） ----------
+function paintState(){
+  const where = $('src').value==='system' ? '電腦聲音' : '麥克風';
+  const eng = isCloud() ? ($('engine').value==='gemini'?'Gemini':'OpenAI')+' 轉錄' : '瀏覽器辨識 '+realLang();
+  $('recState').textContent = `聆聽中（${where}｜${eng}｜${LANG_NAME[curLang]||'EN'}）`;
+}
+async function startRec(){
+  $('err').textContent='';
+  try{ needKey(parseSpec($('mTrans').value)[0]); }
+  catch(e){ $('settingsBox').open=true; $('err').textContent=e.message+'（即時翻譯要用）'; return; }
+  if($('src').value==='system' && !isCloud()){ $('settingsBox').open=true; $('err').textContent='電腦聲音要搭配 Gemini 或 OpenAI 雲端轉錄，請在設定改「語音辨識引擎」'; return; }
+  if(!S.started) S.started = new Date().toISOString();
+  try{
+    if(isCloud()){ await startCloudRec(); listening = true; lastSound = Date.now();
+      flushTimer = setInterval(checkSilence, 1000); }
+    else { if(!SR){ $('err').textContent='這個瀏覽器不支援內建語音辨識，請改用 Gemini 或 OpenAI 雲端轉錄'; return; }
+      startBrowserRec(); }
+  }catch(e){ $('err').textContent = e.name==='NotAllowedError' ? '沒有取得麥克風或分享權限' : e.message; stopCloudRec(); return; }
   $('btnRec').textContent='暫停聆聽'; $('btnRec').className='rec';
-  $('dot').classList.add('on'); $('recState').textContent='聆聽中（'+rec.lang+'）';
-  try{ navigator.wakeLock?.request('screen'); }catch(e){}
+  $('dot').classList.add('on'); paintState();
+  try{ navigator.wakeLock?.request('screen').catch(()=>{}); }catch(e){}
 }
 function stopRec(){
   listening=false; clearInterval(flushTimer); stopMeter();
   try{rec&&rec.stop()}catch(e){}
-  flush(); $('live').style.display='none';
+  stopCloudRec(); flush();
+  if(!sttWaiting) $('live').style.display='none';
   $('btnRec').textContent='繼續聆聽'; $('btnRec').className='primary';
   $('dot').classList.remove('on'); $('recState').textContent='已暫停';
 }
 $('btnRec').onclick = ()=> listening?stopRec():startRec();
+
+// ---------- 設定畫面連動 ----------
+async function populateMics(){
+  try{
+    const cur = $('micDevice').value, ds = (await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput' && d.deviceId);
+    if(!ds.length || !ds[0].label) return;      // 還沒授權時拿不到名稱
+    $('micDevice').innerHTML = '<option value="">系統預設</option>' + ds.filter(d=>d.deviceId!=='default')
+      .map(d=>`<option value="${d.deviceId}">${esc(d.label)}${/virtual/i.test(d.label)?'（虛擬）':''}</option>`).join('');
+    $('micDevice').value = ds.some(d=>d.deviceId===cur) ? cur : '';
+  }catch(e){}
+}
+function syncUI(){
+  const cloud = isCloud(), prov = $('engine').value;
+  if(isMobile){ $('src').value='mic'; $('src').querySelector('[value=system]').disabled = true; }
+  document.querySelectorAll('.cloudOnly').forEach(el=>el.style.display = cloud?'':'none');
+  document.querySelectorAll('.browserOnly').forEach(el=>el.style.display = cloud?'none':'');
+  document.querySelectorAll('.micOnly').forEach(el=>{ if(cloud) el.style.display = $('src').value==='mic'?'':'none'; });
+  $('btnAuto').style.display = cloud ? '' : 'none';
+  if(!cloud && curLang==='auto'){ curLang='zh-TW'; paintLangs(); }
+  if(cloud){
+    $('sttList').innerHTML = STT_MODELS[prov].map(m=>`<option value="${m}">`).join('');
+    if(!STT_MODELS[prov].includes($('sttModel').value)){ $('sttModel').value = STT_MODELS[prov][0]; localStorage.setItem('lt_sttModel', $('sttModel').value); }
+  }
+  $('srcNote').innerHTML = $('src').value==='system'
+    ? (cloud ? '按「開始聆聽」後會跳出分享視窗：要聽網頁（YouTube、Meet）就選該<b>分頁</b>並勾選「分享分頁音訊」；要聽 Zoom、Teams 等 App，Windows 選「整個螢幕」並勾選「分享系統音訊」，Mac 建議改用網頁版會議再選分頁。'
+             : '⚠ 電腦聲音只能搭配雲端轉錄，請把「語音辨識引擎」改成 Gemini 或 OpenAI。')
+    : (cloud ? '雲端轉錄約每 4–12 秒出一段字幕（沒有逐字跳動），但口音與多語混雜辨識得比較好；可按上方「自動」讓它自己判斷語言。' : '');
+}
+['engine','src'].forEach(id=>$(id).addEventListener('change', syncUI));
+$('settingsBox').addEventListener('toggle', populateMics);
+syncUI();
 
 // ---------- summary ----------
 let sumCtrl = null;
@@ -402,7 +652,7 @@ ${$('glossary').value.trim()?'主題與專有名詞：'+$('glossary').value.trim
 ${transcript}`;
   // ---- 進度顯示 ----
   const model = $('mSum').value, t0 = Date.now(), chars = transcript.length;
-  let got = 0, phase = '已送出，等待 Claude 開始回覆';
+  let got = 0, phase = '已送出，等待模型開始回覆';
   const box = $('sumProgress');
   const paint = ()=>{
     const s = Math.round((Date.now()-t0)/1000);
@@ -417,7 +667,7 @@ ${transcript}`;
   $('btnSum').textContent='取消彙整'; $('btnSum').className='rec';
   S.summary = ''; render();
   try{
-    S.summary = await claude(model, sys, user, 6000, {signal:sumCtrl.signal, timeoutMs:300000, onText:txt=>{
+    S.summary = await llm(model, sys, user, 6000, {signal:sumCtrl.signal, timeoutMs:300000, onText:txt=>{
       got = txt.length; phase = '正在寫出彙整內容（下方即時顯示）';
       $('summary').style.display='block'; $('summary').innerHTML = md(txt);
     }});
