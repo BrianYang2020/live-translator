@@ -109,7 +109,7 @@
     <div><label>自動備份</label><select id="driveAuto"><option value="on">開啟</option><option value="off">關閉</option></select></div>
     <div><label>每幾分鐘備份一次（有新內容才會備份）</label><input id="driveMin" type="number" min="1" max="30" value="2"></div>
     <div style="grid-column:1/-1"><button id="btnDrive" type="button">連結 Google 雲端硬碟</button> <button id="btnDriveNow" type="button">立即備份</button>
-      <span class="mute" id="driveInfo">檔案會存到雲端硬碟的「即時字幕記錄」資料夾，每場一個 Markdown 檔，持續覆寫更新。</span></div>
+      <span class="mute" id="driveInfo">檔案會存到雲端硬碟的「即時字幕記錄」資料夾，每場兩個 Markdown 檔（_彙整、_逐字稿），持續覆寫更新。</span></div>
   </div>
   <h4>④ 翻譯與彙整模型</h4>
   <div class="grid">
@@ -173,7 +173,7 @@
   <button id="btnExport">下載 Markdown</button>
   <button id="btnCopy">複製全部</button>
   <button id="btnClear">清除本場</button>
-  <span class="mute" style="align-self:center">版本 2026-12-11f</span>
+  <span class="mute" style="align-self:center">版本 2026-12-11g</span>
 </div>
 
 <script>
@@ -783,19 +783,11 @@ async function driveBackup(interactive){
   backingUp = true; paintDrive('☁ 備份中⋯'); $('btnBackupTop').textContent='☁ 備份中⋯';
   try{
     await driveToken(interactive);
-    const md = toMarkdown(), when = S.started ? new Date(S.started) : new Date();
-    const name = '會議記錄_' + when.toLocaleString('sv-SE').slice(0,16).replace(' ','_').replace(':','') + '.md';
-    let id = S.driveFileId;
-    if(id){
-      try{ await gfetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media&fields=id`,{method:'PATCH', headers:{'content-type':'text/markdown; charset=UTF-8'}, body:md}); }
-      catch(e){ if(/not found|找不到|404/i.test(e.message)) id = null; else throw e; }
-    }
-    if(!id){
-      const folder = await driveFolder(), b = 'b'+Math.random().toString(36).slice(2);
-      const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name, parents:[folder], mimeType:'text/markdown'})}\r\n--${b}\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n${md}\r\n--${b}--`;
-      const f = await gfetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST', headers:{'content-type':'multipart/related; boundary='+b}, body});
-      S.driveFileId = f.id;
-    }
+    // 逐字稿（逐段中英對照）與彙整分成兩個檔；舊版單一檔會改名沿用為逐字稿
+    if(!S.driveFiles){ S.driveFiles = {}; if(S.driveFileId){ S.driveFiles.transcript = S.driveFileId; delete S.driveFileId; } }
+    const base = baseName();
+    await upsertDrive('transcript', base+'_逐字稿.md', toTranscriptMd());
+    if(S.summary) await upsertDrive('summary', base+'_彙整.md', toSummaryMd());
     dirty = false; lastBackup = Date.now(); S.lastBackup = lastBackup; driveFails = 0; save(); dirty = false;
     topBtn('☁ 已備份 ✓'); showDone();
     $('driveAlarm').style.display='none';
@@ -820,14 +812,30 @@ function linkedBackup(){ if($('driveAuto').value==='on' && localStorage.getItem(
 function showDone(){
   const linked = $('driveAuto').value==='on' && localStorage.getItem('lt_driveLinked') && $('gClientId').value.trim();
   const st = backingUp ? '☁ 正在存到 Google 雲端硬碟⋯'
-    : lastBackup ? `☁ 已存到 Google 雲端硬碟（${new Date(lastBackup).toLocaleTimeString('zh-TW',{hour12:false})}，「即時字幕記錄」資料夾）`
+    : lastBackup ? `☁ 已存到 Google 雲端硬碟（${new Date(lastBackup).toLocaleTimeString('zh-TW',{hour12:false})}，「即時字幕記錄」資料夾：彙整、逐字稿各一個檔）`
     : linked ? '☁ 尚未存到雲端硬碟' : '☁ 這台裝置還沒連結雲端硬碟';
   const folder = localStorage.getItem('lt_driveFolder');
   $('sumDone').style.display = S.summary ? 'block' : 'none';
   $('sumDone').innerHTML = `<b>${st}</b><br>
-    <button class="primary" onclick="driveBackup(true)">☁ 存到雲端硬碟</button>${folder?`<button onclick="window.open('https://drive.google.com/drive/folders/${folder}','_blank')">開啟雲端資料夾</button>`:''}<button onclick="$('btnExport').click()">下載 Markdown</button>`;
+    <button class="primary" onclick="driveBackup(true)">☁ 存到雲端硬碟</button>${folder?`<button onclick="window.open('https://drive.google.com/drive/folders/${folder}','_blank')">開啟雲端資料夾</button>`:''}<button onclick="dlSummary()">下載彙整</button><button onclick="dlTranscript()">下載逐字稿</button>`;
 }
 function topBtn(t){ const b=$('btnBackupTop'); b.textContent=t; clearTimeout(topBtn.t); topBtn.t=setTimeout(()=>b.textContent='☁ 立即備份', 2500); }
+function baseName(){ const when = S.started ? new Date(S.started) : new Date();
+  return '會議記錄_' + when.toLocaleString('sv-SE').slice(0,16).replace(' ','_').replace(':',''); }
+// 有檔就更新內容（順便更新檔名），沒有或被刪掉就新建
+async function upsertDrive(kind, name, md){
+  const b = 'b'+Math.random().toString(36).slice(2);
+  const pack = meta => `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n${md}\r\n--${b}--`;
+  const hdr = {'content-type':'multipart/related; boundary='+b};
+  let id = S.driveFiles[kind];
+  if(id){
+    try{ await gfetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=multipart&fields=id`,{method:'PATCH', headers:hdr, body:pack({name})}); return; }
+    catch(e){ if(!/not found|找不到|404/i.test(e.message)) throw e; }
+  }
+  const folder = await driveFolder();
+  const f = await gfetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST', headers:hdr, body:pack({name, parents:[folder], mimeType:'text/markdown'})});
+  S.driveFiles[kind] = f.id; save();
+}
 function driveMsg(t){ $('driveInfo').textContent = t; }
 function paintDrive(t){
   const linked = !!localStorage.getItem('lt_driveLinked') && $('gClientId').value.trim();
@@ -845,16 +853,20 @@ document.addEventListener('pointerdown', ()=>{ if(localStorage.getItem('lt_drive
 paintDrive();
 
 // ---------- export ----------
-function toMarkdown(){
-  const d = S.started? new Date(S.started).toLocaleString('zh-TW',{hour12:false}) : '';
-  return `# 記錄 ${d}\n\n${S.summary||'（尚未彙整）'}\n\n---\n\n## 逐段中英對照\n\n` +
-    S.segs.map(g=>`**${g.time}**\n\n> ${g.en}\n\n${g.zh||''}\n`).join('\n');
+const startedText = ()=> S.started ? new Date(S.started).toLocaleString('zh-TW',{hour12:false}) : '';
+function toSummaryMd(){ return `# 彙整 ${startedText()}\n\n${S.summary||'（尚未彙整）'}\n`; }
+function toTranscriptMd(){
+  return `# 逐段中英對照 ${startedText()}\n\n` + S.segs.map(g=>`**${g.time}**\n\n> ${g.en}\n\n${g.zh||''}\n`).join('\n');
 }
-$('btnExport').onclick = ()=>{
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([toMarkdown()],{type:'text/markdown'}));
-  a.download='記錄_'+new Date().toISOString().slice(0,10)+'.md'; a.click();
-};
+function toMarkdown(){ return toSummaryMd() + '\n---\n\n' + toTranscriptMd(); }   // 「複製全部」用
+function downloadMd(name, text){
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type:'text/markdown'}));
+  a.download=name; document.body.appendChild(a); a.click(); a.remove();
+}
+const dlTranscript = ()=> downloadMd(baseName()+'_逐字稿.md', toTranscriptMd());
+const dlSummary = ()=> downloadMd(baseName()+'_彙整.md', toSummaryMd());
+// 下載兩個檔（Chrome 第一次可能詢問「允許下載多個檔案」，請按允許）
+$('btnExport').onclick = ()=>{ dlTranscript(); if(S.summary) setTimeout(dlSummary, 600); };
 $('btnCopy').onclick = async ()=>{ try{ await navigator.clipboard.writeText(toMarkdown()); $('btnCopy').textContent='已複製 ✓'; setTimeout(()=>$('btnCopy').textContent='複製全部',1500);}catch(e){$('err').textContent='無法複製，請改用下載'} };
 $('btnClear').onclick = ()=>{ if(confirm('清除本場所有字幕與彙整？（建議先下載）')){ if(listening) stopRec(); S={segs:[],cost:0,summary:'',started:null}; save(); dirty=false; showDone(); render(); $('sumProgress').style.display='none'; } };
 
