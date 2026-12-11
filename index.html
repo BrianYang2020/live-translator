@@ -43,6 +43,8 @@
   .mute{color:var(--mute);font-size:13px}
   .meter{display:inline-block;width:70px;height:8px;border-radius:4px;background:var(--line);vertical-align:middle;overflow:hidden}
   .meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .1s}
+  .donebar{display:none;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:10px;font-size:15px}
+  .donebar button{margin:6px 8px 0 0}
   .alarm{display:none;position:sticky;top:58px;z-index:7;background:#b91c1c;color:#fff;border-radius:12px;padding:12px 16px;margin:0 0 10px;font-size:15px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
   .alarm.warn{background:#c2410c}
   .alarm button{background:#fff;color:#b91c1c;border:0;margin:6px 8px 0 0;padding:6px 12px;font-weight:600}
@@ -161,15 +163,17 @@
 <div class="seg" id="live" style="display:none"><div class="t">辨識中⋯</div><div class="en" id="liveEn"></div></div>
 <div id="sumProgress"></div>
 <div id="summary"></div>
+<div id="sumDone" class="donebar"></div>
 </main>
 
 <button id="btnLatest" onclick="scrollBottom(true)" style="display:none;position:fixed;right:16px;bottom:78px;z-index:6;border-radius:20px;box-shadow:0 2px 8px rgba(0,0,0,.25)">⬇ 跳到最新</button>
 <div class="bar">
   <button id="btnSum" class="primary">結束並彙整</button>
+  <button id="btnBackupBottom" onclick="driveBackup(true)">☁ 存到雲端</button>
   <button id="btnExport">下載 Markdown</button>
   <button id="btnCopy">複製全部</button>
   <button id="btnClear">清除本場</button>
-  <span class="mute" style="align-self:center">版本 2026-12-11e</span>
+  <span class="mute" style="align-self:center">版本 2026-12-11f</span>
 </div>
 
 <script>
@@ -315,11 +319,11 @@ async function llm(spec, system, user, maxTokens, opts={}){
         headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
         body: JSON.stringify({model, max_tokens:maxTokens, system, stream, messages:[{role:'user',content:user}]}) });
       if(!r.ok) throw new Error(await errMsg(r));
-      if(!stream){ const j=await r.json(); inTok=j.usage.input_tokens; outTok=j.usage.output_tokens; text=j.content.map(b=>b.text||'').join(''); }
+      if(!stream){ const j=await r.json(); inTok=j.usage.input_tokens; outTok=j.usage.output_tokens; text=j.content.map(b=>b.text||'').join(''); if(j.stop_reason==='max_tokens') opts.truncated=true; }
       else await readSSE(r, d=>{
         if(d.type==='message_start') inTok = d.message?.usage?.input_tokens||0;
         else if(d.type==='content_block_delta') push(d.delta?.text);
-        else if(d.type==='message_delta') outTok = d.usage?.output_tokens||outTok;
+        else if(d.type==='message_delta'){ outTok = d.usage?.output_tokens||outTok; if(d.delta?.stop_reason==='max_tokens') opts.truncated=true; }
         else if(d.type==='error') throw new Error(d.error?.message||'串流錯誤');
       });
     } else if(prov==='openai'){
@@ -328,12 +332,13 @@ async function llm(spec, system, user, maxTokens, opts={}){
         headers:{'content-type':'application/json','authorization':'Bearer '+key},
         body: JSON.stringify({model, instructions:system, input:user, max_output_tokens:Math.max(maxTokens,4000)*4, stream}) });
       if(!r.ok) throw new Error(await errMsg(r));
-      const grab = j=>{ inTok=j.usage?.input_tokens||0; outTok=j.usage?.output_tokens||0;
+      const grab = j=>{ inTok=j.usage?.input_tokens||0; outTok=j.usage?.output_tokens||0; if(j.status==='incomplete') opts.truncated=true;
         return (j.output||[]).filter(o=>o.type==='message').flatMap(o=>o.content||[]).map(c=>c.text||'').join(''); };
       if(!stream){ text = grab(await r.json()); }
       else await readSSE(r, d=>{
         if(d.type==='response.output_text.delta') push(d.delta);
         else if(d.type==='response.completed'){ const t=grab(d.response); if(!text) push(t); }
+        else if(d.type==='response.incomplete'){ const t=grab(d.response); if(!text) push(t); opts.truncated=true; }
         else if(d.type==='error' || d.type==='response.failed') throw new Error(d.error?.message || d.response?.error?.message || 'OpenAI 回傳錯誤');
       });
     } else if(prov==='gemini'){
@@ -344,7 +349,7 @@ async function llm(spec, system, user, maxTokens, opts={}){
         body: JSON.stringify({ systemInstruction:{parts:[{text:system}]}, contents:[{role:'user',parts}],
                                generationConfig:{maxOutputTokens:Math.max(maxTokens,4000)*4} }) });
       if(!r.ok) throw new Error(await errMsg(r));
-      const take = j=>{ const u=j.usageMetadata; if(u){ inTok=u.promptTokenCount||inTok; outTok=(u.candidatesTokenCount||0)+(u.thoughtsTokenCount||0); }
+      const take = j=>{ if(j.candidates?.[0]?.finishReason==='MAX_TOKENS') opts.truncated=true; const u=j.usageMetadata; if(u){ inTok=u.promptTokenCount||inTok; outTok=(u.candidatesTokenCount||0)+(u.thoughtsTokenCount||0); }
         return (j.candidates?.[0]?.content?.parts||[]).filter(x=>!x.thought).map(x=>x.text||'').join(''); };
       if(!stream){ text = take(await r.json()); }
       else await readSSE(r, d=>{ if(d.error) throw new Error(d.error.message); push(take(d)); });
@@ -667,7 +672,7 @@ $('btnSum').onclick = async ()=>{
 ${mixRule()}
 ${$('glossary').value.trim()?'主題與專有名詞：'+$('glossary').value.trim():''}`;
   const user = `${modeHint}
-請依下列結構整理（沒有內容的段落寫「無」，不要編造原稿沒有的資訊）：
+請依下列結構整理（沒有內容的段落寫「無」，不要編造原稿沒有的資訊）。務必把每個段落都寫完，篇幅不夠時寧可每點精簡，也不要寫到一半停住：
 
 ## 類型
 演講／研討會 或 會議討論（一句話說明判斷依據）
@@ -703,12 +708,25 @@ ${transcript}`;
   $('btnSum').textContent='取消彙整'; $('btnSum').className='rec';
   S.summary = ''; render();
   try{
-    S.summary = await llm(model, sys, user, 6000, {signal:sumCtrl.signal, timeoutMs:300000, onText:txt=>{
-      got = txt.length; phase = '正在寫出彙整內容（下方即時顯示）';
-      $('summary').style.display='block'; $('summary').innerHTML = md(txt);
-    }});
+    // 模型一次輸出有上限；被截斷就自動請它從斷點接著寫，最多續寫 3 次
+    let full = '', round = 0, cut = false;
+    while(true){
+      const o = {signal:sumCtrl.signal, timeoutMs:300000, onText:txt=>{
+        got = (full+txt).length; phase = round ? `內容較長，自動續寫第 ${round} 次（下方即時顯示）` : '正在寫出彙整內容（下方即時顯示）';
+        $('summary').style.display='block'; $('summary').innerHTML = md(full+txt);
+      }};
+      const u = round===0 ? user : user + `\n\n【你前一次的輸出因長度上限在這裡中斷。以下是已寫好的內容，請從最後一個字之後直接接著寫完剩下的部分，不要重複、不要重新開頭、不要加任何說明】\n${full}`;
+      const part = await llm(model, sys, u, 16000, o);
+      full += part;
+      S.summary = full; save();
+      cut = !!o.truncated;
+      if(!cut || ++round > 3) break;
+    }
+    render();
+    if(cut) S.summary += '\n\n> ⚠ 彙整內容過長，最後一段可能不完整。';
     save(); render(); linkedBackup();   // 彙整完成再存一次（含彙整內容）
-    box.innerHTML = `✅ 彙整完成，共花 ${Math.round((Date.now()-t0)/1000)} 秒`;
+    box.innerHTML = `✅ 彙整完成，共花 ${Math.round((Date.now()-t0)/1000)} 秒${round?`（自動續寫 ${round} 次）`:''}`;
+    showDone();
     $('summary').scrollIntoView({behavior:'smooth'});
   }catch(e){
     linkedBackup();
@@ -721,7 +739,7 @@ ${transcript}`;
 
 // ---------- Google 雲端硬碟備份 ----------
 // 用 Google 官方登入元件取得「只能存取本 App 建立的檔案」(drive.file) 的權限，權杖約 1 小時有效。
-let gTok = null, gTokExp = 0, gClient = null, lastBackup = 0, backingUp = false, driveFails = 0;
+let gTok = null, gTokExp = 0, gClient = null, lastBackup = S.lastBackup || 0, backingUp = false, driveFails = 0;
 function loadGIS(){
   return new Promise((ok,bad)=>{ if(window.google?.accounts?.oauth2) return ok();
     const s=document.createElement('script'); s.src='https://accounts.google.com/gsi/client'; s.onload=ok; s.onerror=()=>bad(new Error('無法載入 Google 登入元件，請檢查網路')); document.head.appendChild(s); });
@@ -778,13 +796,13 @@ async function driveBackup(interactive){
       const f = await gfetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST', headers:{'content-type':'multipart/related; boundary='+b}, body});
       S.driveFileId = f.id;
     }
-    dirty = false; lastBackup = Date.now(); driveFails = 0; save(); dirty = false;
-    topBtn('☁ 已備份 ✓');
+    dirty = false; lastBackup = Date.now(); S.lastBackup = lastBackup; driveFails = 0; save(); dirty = false;
+    topBtn('☁ 已備份 ✓'); showDone();
     $('driveAlarm').style.display='none';
     paintDrive();
   }catch(e){
     driveFails++;
-    paintDrive('☁ 備份失敗'); topBtn('☁ 備份失敗');
+    paintDrive('☁ 備份失敗'); topBtn('☁ 備份失敗'); showDone();
     if(interactive || driveFails >= 1){
       $('driveAlarm').style.display='block';
       $('driveAlarm').innerHTML = `⚠ <b>雲端硬碟備份失敗</b>：${esc(e.message)}<br>
@@ -798,6 +816,17 @@ async function driveBackup(interactive){
 }
 // 已連結雲端硬碟時才備份（可在權杖過期時順便更新）；沒連結的裝置不會跳出 Google 視窗
 function linkedBackup(){ if($('driveAuto').value==='on' && localStorage.getItem('lt_driveLinked') && $('gClientId').value.trim()) driveBackup(true); }
+// 彙整結束後，在摘要下方顯示存檔結果與按鈕
+function showDone(){
+  const linked = $('driveAuto').value==='on' && localStorage.getItem('lt_driveLinked') && $('gClientId').value.trim();
+  const st = backingUp ? '☁ 正在存到 Google 雲端硬碟⋯'
+    : lastBackup ? `☁ 已存到 Google 雲端硬碟（${new Date(lastBackup).toLocaleTimeString('zh-TW',{hour12:false})}，「即時字幕記錄」資料夾）`
+    : linked ? '☁ 尚未存到雲端硬碟' : '☁ 這台裝置還沒連結雲端硬碟';
+  const folder = localStorage.getItem('lt_driveFolder');
+  $('sumDone').style.display = S.summary ? 'block' : 'none';
+  $('sumDone').innerHTML = `<b>${st}</b><br>
+    <button class="primary" onclick="driveBackup(true)">☁ 存到雲端硬碟</button>${folder?`<button onclick="window.open('https://drive.google.com/drive/folders/${folder}','_blank')">開啟雲端資料夾</button>`:''}<button onclick="$('btnExport').click()">下載 Markdown</button>`;
+}
 function topBtn(t){ const b=$('btnBackupTop'); b.textContent=t; clearTimeout(topBtn.t); topBtn.t=setTimeout(()=>b.textContent='☁ 立即備份', 2500); }
 function driveMsg(t){ $('driveInfo').textContent = t; }
 function paintDrive(t){
@@ -827,7 +856,7 @@ $('btnExport').onclick = ()=>{
   a.download='記錄_'+new Date().toISOString().slice(0,10)+'.md'; a.click();
 };
 $('btnCopy').onclick = async ()=>{ try{ await navigator.clipboard.writeText(toMarkdown()); $('btnCopy').textContent='已複製 ✓'; setTimeout(()=>$('btnCopy').textContent='複製全部',1500);}catch(e){$('err').textContent='無法複製，請改用下載'} };
-$('btnClear').onclick = ()=>{ if(confirm('清除本場所有字幕與彙整？（建議先下載）')){ if(listening) stopRec(); S={segs:[],cost:0,summary:'',started:null}; save(); dirty=false; render(); $('sumProgress').style.display='none'; } };
+$('btnClear').onclick = ()=>{ if(confirm('清除本場所有字幕與彙整？（建議先下載）')){ if(listening) stopRec(); S={segs:[],cost:0,summary:'',started:null}; save(); dirty=false; showDone(); render(); $('sumProgress').style.display='none'; } };
 
 // ---------- tiny markdown renderer ----------
 function md(src){
@@ -853,7 +882,7 @@ function md(src){
   close(); return out;
 }
 
-render(); save(); dirty = false;   // 一打開就試存一次，有問題立刻跳警告
+render(); save(); dirty = false; showDone();   // 一打開就試存一次，有問題立刻跳警告
 </script>
 </body>
 </html>
