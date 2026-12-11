@@ -43,6 +43,9 @@
   .mute{color:var(--mute);font-size:13px}
   .meter{display:inline-block;width:70px;height:8px;border-radius:4px;background:var(--line);vertical-align:middle;overflow:hidden}
   .meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .1s}
+  .alarm{display:none;position:sticky;top:58px;z-index:7;background:#b91c1c;color:#fff;border-radius:12px;padding:12px 16px;margin:0 0 10px;font-size:15px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+  .alarm.warn{background:#c2410c}
+  .alarm button{background:#fff;color:#b91c1c;border:0;margin:6px 8px 0 0;padding:6px 12px;font-weight:600}
   #micWarn{display:none;background:#fef3c7;color:#78350f;border:1px solid #f59e0b;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:14px}
   .langs{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
   .langs button{border:0;border-radius:0;padding:8px 11px}
@@ -97,7 +100,15 @@
     <div class="browserOnly"><label>每段送翻譯的長度（字數，越短越即時）</label><input id="chunkWords" type="number" min="8" max="80" value="25"></div>
   </div>
   <div class="mute" id="srcNote" style="margin-top:6px"></div>
-  <h4>③ 翻譯與彙整模型</h4>
+  <h4>③ Google 雲端硬碟自動備份</h4>
+  <div class="grid">
+    <div style="grid-column:1/-1"><label>Google OAuth 用戶端 ID（設定一次即可；三台裝置填同一個）</label><input id="gClientId" placeholder="xxxxxxxx.apps.googleusercontent.com"></div>
+    <div><label>自動備份</label><select id="driveAuto"><option value="on">開啟</option><option value="off">關閉</option></select></div>
+    <div><label>每幾分鐘備份一次（有新內容才會備份）</label><input id="driveMin" type="number" min="1" max="30" value="2"></div>
+    <div style="grid-column:1/-1"><button id="btnDrive" type="button">連結 Google 雲端硬碟</button> <button id="btnDriveNow" type="button">立即備份</button>
+      <span class="mute" id="driveInfo">檔案會存到雲端硬碟的「即時字幕記錄」資料夾，每場一個 Markdown 檔，持續覆寫更新。</span></div>
+  </div>
+  <h4>④ 翻譯與彙整模型</h4>
   <div class="grid">
     <div><label>即時翻譯</label><select id="mTrans">
       <option value="claude:claude-haiku-5-5">Claude Haiku 5.5（最省）</option>
@@ -138,8 +149,11 @@
   <span>本場花費：約 US$<b id="cost">0.000</b></span>
   <span>本月累計：約 US$<b id="costMonth">0.00</b></span>
   <span id="micBox" style="display:none">🎤 <span class="meter"><i id="micLvl"></i></span> <span id="micName" class="mute"></span></span>
+  <span id="driveState"></span>
   <span class="err" id="err"></span>
 </div>
+<div class="alarm" id="saveAlarm"></div>
+<div class="alarm warn" id="driveAlarm"></div>
 <div id="micWarn"></div>
 
 <div id="segs"></div>
@@ -154,7 +168,7 @@
   <button id="btnExport">下載 Markdown</button>
   <button id="btnCopy">複製全部</button>
   <button id="btnClear">清除本場</button>
-  <span class="mute" style="align-self:center">版本 2026-12-11</span>
+  <span class="mute" style="align-self:center">版本 2026-12-11b</span>
 </div>
 
 <script>
@@ -167,7 +181,7 @@ const PRICE = {
 };
 const AUDIO_PRICE = { 'gemini:gemini-3.1-flash-lite':[0.5,1.5], 'gemini:gemini-3.5-flash':[1.5,9] };
 const STT_MODELS = { gemini:['gemini-3.1-flash-lite','gemini-3.5-flash'], openai:['gpt-transcribe','whisper-1'] };
-const SETTINGS = ['apiKey','keyOpenAI','keyGemini','src','engine','micDevice','sttModel','segSec','lang','mTrans','mSum','mode','mixHint','chunkWords','glossary'];
+const SETTINGS = ['gClientId','driveAuto','driveMin','apiKey','keyOpenAI','keyGemini','src','engine','micDevice','sttModel','segSec','lang','mTrans','mSum','mode','mixHint','chunkWords','glossary'];
 const LANG_NAME = {'zh-TW':'中文','ms-MY':'馬來文','auto':'自動'};
 const MIX = {
   none:'',
@@ -184,7 +198,23 @@ let listening = false, rec = null, flushTimer = null;
 let queue = Promise.resolve();
 
 function load(k){ try{return JSON.parse(localStorage.getItem(k))}catch(e){return null} }
-function save(){ try{localStorage.setItem('lt_session', JSON.stringify(S))}catch(e){} }
+// 每次存檔都檢查是否成功；失敗就跳出紅色警告，不再默默吞掉
+let saveOK = true, dirty = false;
+function save(){
+  dirty = true;
+  try{
+    const s = JSON.stringify(S); localStorage.setItem('lt_session', s);
+    if(localStorage.getItem('lt_session').length !== s.length) throw new Error('寫入後讀回不一致');
+    if(!saveOK){ saveOK = true; $('saveAlarm').style.display='none'; }
+  }catch(e){
+    saveOK = false;
+    const full = /quota/i.test(e.name+e.message);
+    $('saveAlarm').style.display='block';
+    $('saveAlarm').innerHTML = `⚠ <b>無法存到這台裝置</b>（${full?'瀏覽器儲存空間已滿':esc(e.message||e.name)}）。<br>
+      新的字幕只在畫面上，當機或關掉就會不見。請立刻備份：<br>
+      <button onclick="$('btnExport').click()">下載 Markdown</button><button onclick="driveBackup(true)">存到雲端硬碟</button>`;
+  }
+}
 function monthKey(){ const d=new Date(); return 'lt_cost_'+d.getFullYear()+'_'+(d.getMonth()+1); }
 
 // 舊版存的模型沒有 provider 前綴，補上 claude:
@@ -553,6 +583,9 @@ function paintState(){
 }
 async function startRec(){
   $('err').textContent='';
+  // 有連結雲端硬碟但權杖不在／快過期：趁這次點擊（瀏覽器允許彈窗）順手更新
+  if($('driveAuto').value==='on' && localStorage.getItem('lt_driveLinked') && $('gClientId').value.trim() && !(gTok && Date.now() < gTokExp-10*60000))
+    driveToken(true).catch(e=>driveMsg('❌ '+e.message));
   try{ needKey(parseSpec($('mTrans').value)[0]); }
   catch(e){ $('settingsBox').open=true; $('err').textContent=e.message+'（即時翻譯要用）'; return; }
   if($('src').value==='system' && !isCloud()){ $('settingsBox').open=true; $('err').textContent='電腦聲音要搭配 Gemini 或 OpenAI 雲端轉錄，請在設定改「語音辨識引擎」'; return; }
@@ -568,6 +601,7 @@ async function startRec(){
   try{ navigator.wakeLock?.request('screen').catch(()=>{}); }catch(e){}
 }
 function stopRec(){
+  setTimeout(()=>driveBackup(), 3000);
   listening=false; clearInterval(flushTimer); stopMeter();
   try{rec&&rec.stop()}catch(e){}
   stopCloudRec(); flush();
@@ -671,7 +705,7 @@ ${transcript}`;
       got = txt.length; phase = '正在寫出彙整內容（下方即時顯示）';
       $('summary').style.display='block'; $('summary').innerHTML = md(txt);
     }});
-    save(); render();
+    save(); render(); driveBackup();
     box.innerHTML = `✅ 彙整完成，共花 ${Math.round((Date.now()-t0)/1000)} 秒`;
     $('summary').scrollIntoView({behavior:'smooth'});
   }catch(e){
@@ -681,6 +715,91 @@ ${transcript}`;
   clearInterval(tick); sumCtrl = null;
   $('btnSum').textContent='結束並彙整'; $('btnSum').className='primary';
 };
+
+// ---------- Google 雲端硬碟備份 ----------
+// 用 Google 官方登入元件取得「只能存取本 App 建立的檔案」(drive.file) 的權限，權杖約 1 小時有效。
+let gTok = null, gTokExp = 0, gClient = null, lastBackup = 0, backingUp = false, driveFails = 0;
+function loadGIS(){
+  return new Promise((ok,bad)=>{ if(window.google?.accounts?.oauth2) return ok();
+    const s=document.createElement('script'); s.src='https://accounts.google.com/gsi/client'; s.onload=ok; s.onerror=()=>bad(new Error('無法載入 Google 登入元件，請檢查網路')); document.head.appendChild(s); });
+}
+async function driveToken(interactive){
+  if(gTok && Date.now() < gTokExp - 60000) return gTok;
+  const cid = $('gClientId').value.trim();
+  if(!cid) throw new Error('還沒填 Google OAuth 用戶端 ID');
+  if(!interactive) throw new Error('Google 授權已過期（約每小時一次），請按「重新連結」');
+  await loadGIS();
+  return new Promise((ok,bad)=>{
+    gClient = google.accounts.oauth2.initTokenClient({client_id:cid, scope:'https://www.googleapis.com/auth/drive.file',
+      callback:r=>{ if(r.error) return bad(new Error('Google 授權失敗：'+r.error)); gTok=r.access_token; gTokExp=Date.now()+(+r.expires_in||3600)*1000;
+        try{ localStorage.setItem('lt_driveLinked','1'); }catch(e){} paintDrive(); ok(gTok); },
+      error_callback:e=>bad(new Error(e.type==='popup_closed'?'授權視窗被關掉了':e.type==='popup_failed_to_open'?'授權視窗被瀏覽器擋住，請允許彈出視窗':'Google 授權失敗：'+e.type))});
+    gClient.requestAccessToken({prompt: localStorage.getItem('lt_driveLinked') ? '' : 'consent'});
+  });
+}
+async function gfetch(url, opts={}){
+  const r = await fetch(url, {...opts, headers:{...(opts.headers||{}), authorization:'Bearer '+gTok}});
+  if(r.status===401){ gTok=null; throw new Error('Google 授權已過期，請按「重新連結」'); }
+  if(!r.ok) throw new Error(await errMsg(r));
+  return r.json();
+}
+async function driveFolder(){
+  let id = localStorage.getItem('lt_driveFolder');
+  if(id){ try{ const f = await gfetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=id,trashed`); if(!f.trashed) return id; }catch(e){ if(/授權/.test(e.message)) throw e; } }
+  const f = await gfetch('https://www.googleapis.com/drive/v3/files?fields=id',{method:'POST', headers:{'content-type':'application/json'},
+    body: JSON.stringify({name:'即時字幕記錄', mimeType:'application/vnd.google-apps.folder'})});
+  try{ localStorage.setItem('lt_driveFolder', f.id); }catch(e){}
+  return f.id;
+}
+async function driveBackup(interactive){
+  if(backingUp) return;
+  if(!interactive && ($('driveAuto').value!=='on' || !$('gClientId').value.trim() || !localStorage.getItem('lt_driveLinked'))) return;
+  if(!S.segs.length && !S.summary){ if(interactive) driveMsg('還沒有內容可以備份'); return; }
+  if(!interactive && !dirty) return;
+  backingUp = true; paintDrive('☁ 備份中⋯');
+  try{
+    await driveToken(interactive);
+    const md = toMarkdown(), when = S.started ? new Date(S.started) : new Date();
+    const name = '會議記錄_' + when.toLocaleString('sv-SE').slice(0,16).replace(' ','_').replace(':','') + '.md';
+    let id = S.driveFileId;
+    if(id){
+      try{ await gfetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media&fields=id`,{method:'PATCH', headers:{'content-type':'text/markdown; charset=UTF-8'}, body:md}); }
+      catch(e){ if(/not found|找不到|404/i.test(e.message)) id = null; else throw e; }
+    }
+    if(!id){
+      const folder = await driveFolder(), b = 'b'+Math.random().toString(36).slice(2);
+      const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name, parents:[folder], mimeType:'text/markdown'})}\r\n--${b}\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n${md}\r\n--${b}--`;
+      const f = await gfetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST', headers:{'content-type':'multipart/related; boundary='+b}, body});
+      S.driveFileId = f.id;
+    }
+    dirty = false; lastBackup = Date.now(); driveFails = 0; save(); dirty = false;
+    $('driveAlarm').style.display='none';
+    paintDrive();
+  }catch(e){
+    driveFails++;
+    paintDrive('☁ 備份失敗');
+    if(interactive || driveFails >= 1){
+      $('driveAlarm').style.display='block';
+      $('driveAlarm').innerHTML = `⚠ <b>雲端硬碟備份失敗</b>：${esc(e.message)}<br>
+        <span style="font-size:13px">字幕仍存在這台裝置上，但目前沒有雲端備份${lastBackup?'（上次成功：'+new Date(lastBackup).toLocaleTimeString('zh-TW',{hour12:false})+'）':''}。</span><br>
+        <button onclick="driveBackup(true)">重新連結並備份</button><button onclick="$('btnExport').click()">先下載 Markdown</button><button onclick="$('driveAlarm').style.display='none'">稍後再說</button>`;
+    }
+  }finally{ backingUp = false; }
+}
+function driveMsg(t){ $('driveInfo').textContent = t; }
+function paintDrive(t){
+  const linked = !!localStorage.getItem('lt_driveLinked') && $('gClientId').value.trim();
+  $('btnDrive').textContent = linked ? '重新連結 Google 雲端硬碟' : '連結 Google 雲端硬碟';
+  $('driveState').textContent = t || (linked && $('driveAuto').value==='on'
+    ? (lastBackup ? '☁ 已備份 '+new Date(lastBackup).toLocaleTimeString('zh-TW',{hour12:false,hour:'2-digit',minute:'2-digit'}) : '☁ 自動備份已開啟') : '');
+}
+$('btnDrive').onclick = async ()=>{ try{ gTok=null; localStorage.removeItem('lt_driveLinked'); await driveToken(true); await driveFolder(); driveMsg('✅ 已連結，之後會自動備份'); driveBackup(true); }catch(e){ driveMsg('❌ '+e.message); } };
+$('btnDriveNow').onclick = ()=> driveBackup(true);
+$('driveAuto').addEventListener('change', ()=>paintDrive());
+setInterval(()=>{ if(Date.now()-lastBackup >= (+$('driveMin').value||2)*60000) driveBackup(false); }, 20000);
+// 權杖快過期時，趁使用者下一次點畫面順手更新，避免整點跳警告
+document.addEventListener('pointerdown', ()=>{ if(localStorage.getItem('lt_driveLinked') && gClient && gTok && Date.now() > gTokExp - 10*60000) gClient.requestAccessToken({prompt:''}); }, true);
+paintDrive();
 
 // ---------- export ----------
 function toMarkdown(){
@@ -694,7 +813,7 @@ $('btnExport').onclick = ()=>{
   a.download='記錄_'+new Date().toISOString().slice(0,10)+'.md'; a.click();
 };
 $('btnCopy').onclick = async ()=>{ try{ await navigator.clipboard.writeText(toMarkdown()); $('btnCopy').textContent='已複製 ✓'; setTimeout(()=>$('btnCopy').textContent='複製全部',1500);}catch(e){$('err').textContent='無法複製，請改用下載'} };
-$('btnClear').onclick = ()=>{ if(confirm('清除本場所有字幕與彙整？（建議先下載）')){ if(listening) stopRec(); S={segs:[],cost:0,summary:'',started:null}; save(); render(); $('sumProgress').style.display='none'; } };
+$('btnClear').onclick = ()=>{ if(confirm('清除本場所有字幕與彙整？（建議先下載）')){ if(listening) stopRec(); S={segs:[],cost:0,summary:'',started:null}; save(); dirty=false; render(); $('sumProgress').style.display='none'; } };
 
 // ---------- tiny markdown renderer ----------
 function md(src){
@@ -720,7 +839,7 @@ function md(src){
   close(); return out;
 }
 
-render();
+render(); save(); dirty = false;   // 一打開就試存一次，有問題立刻跳警告
 </script>
 </body>
 </html>
