@@ -268,7 +268,7 @@
       <hr>
       <button id="btnClear">＋ 開新會議（上一場會保留）</button>
       <button onclick="showTab('list')">📁 會議清單</button>
-      <div class="mute">版本 2026-12-12c</div>
+      <div class="mute">版本 2026-12-12d</div>
     </div>
   </div>
 </div>
@@ -573,6 +573,7 @@ function addSeg(text, when, lang, target){
 // 手機／平板上同時開兩個麥克風串流可能讓語音辨識失效，所以音量條只在電腦上開；
 // 「多久沒收到聲音」的提醒則所有裝置都有（用語音辨識本身的事件判斷）。
 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints>1 && /Macintosh/.test(navigator.userAgent));
+let recDiag = {err:'', restarts:0, lastResult:0, lastKick:0};
 let lastSound = 0, micStream = null, micCtx = null, micRAF = 0;
 const MIC_HELP = isMobile ? '請確認瀏覽器有麥克風權限，並靠近講者或喇叭。'
   : 'Chrome 可能選到虛擬或沒接上的麥克風：網址列輸入 <b>chrome://settings/content/microphone</b>，把最上方的麥克風改成內建麥克風，再重新開始聆聽。';
@@ -580,8 +581,27 @@ function heard(){ lastSound = Date.now(); $('micWarn').style.display='none'; }
 function checkSilence(){
   if(!listening) return;
   const s = Math.round((Date.now()-lastSound)/1000);
-  if(s >= 10){ const help = isCloud() ? ($('src').value==='system' ? '請確認分享時有勾選「分享音訊」，且那個分頁／程式正在播放聲音。' : '請到設定的「麥克風裝置」改選正確的麥克風。') : MIC_HELP;
-    $('micWarn').style.display='block'; $('micWarn').innerHTML = `⚠ 已經 <b>${s}</b> 秒沒收到聲音。若正在播放或說話，代表收音有問題。${help}`; }
+  if(s < 10) return;
+  $('micWarn').style.display='block';
+  if(isCloud()){
+    const help = $('src').value==='system' ? '請確認分享時有勾選「分享音訊」，且那個分頁／程式正在播放聲音。' : '請到設定的「麥克風裝置」改選正確的麥克風。';
+    $('micWarn').innerHTML = `⚠ 已經 <b>${s}</b> 秒沒收到聲音。若正在播放或說話，代表收音有問題。${help}`;
+    return;
+  }
+  // 瀏覽器內建辨識：手機上量不到音量，只知道「沒辨識出字」，原因多半是環境太吵或辨識停擺
+  const cloudKey = keyOf('gemini') ? 'gemini' : keyOf('openai') ? 'openai' : '';
+  const errTxt = recDiag.err && recDiag.err!=='aborted' ? `（最後的錯誤：${esc(recDiag.err)}）` : '';
+  $('micWarn').innerHTML = `⚠ 已經 <b>${s}</b> 秒<b>沒有辨識出任何字</b>${errTxt}。<br>
+    常見原因：現場音樂、人聲太吵，手機內建辨識聽不出講話；或手機的辨識停擺了。${isMobile?'':MIC_HELP}<br>
+    ${cloudKey ? `<button class="primary" onclick="switchToCloud('${cloudKey}')">改用 ${cloudKey==='gemini'?'Gemini':'OpenAI'} 雲端轉錄（吵雜環境較準）</button>` : '<span class="mute">吵雜環境建議改用 Gemini 雲端轉錄（需在設定填 Gemini Key）。</span>'}
+    <button onclick="restartRec()">重新啟動辨識</button>`;
+}
+function restartRec(){ if(!listening) return; recDiag.lastResult = Date.now(); lastSound = Date.now(); $('micWarn').style.display='none'; try{ rec.abort(); }catch(e){} }
+async function switchToCloud(prov){
+  if(listening) stopRec();
+  setVal('engine', prov); syncUI(); $('micWarn').style.display='none';
+  toast('已改用 '+(prov==='gemini'?'Gemini':'OpenAI')+' 雲端轉錄','ok',3000);
+  await startRec();
 }
 async function startMeter(){
   if(isMobile || !navigator.mediaDevices?.getUserMedia) return;
@@ -618,7 +638,7 @@ function startBrowserRec(){
   const keepInterim = ()=>{ const t = lastInterim.trim(); lastInterim = '';
     if(t){ if(!pending) pendingSince = Date.now(); pending += (pending?' ':'') + t; } };
   rec.onresult = e=>{
-    heard();
+    heard(); recDiag.lastResult = Date.now();
     let interim='';
     for(let i=e.resultIndex;i<e.results.length;i++){
       const t = e.results[i][0].transcript;
@@ -635,12 +655,16 @@ function startBrowserRec(){
     $('liveEn').textContent = (pending+' '+interim).trim();
     scrollBottom();
   };
-  rec.onerror = e=>{ if(e.error!=='no-speech' && e.error!=='aborted') $('err').textContent='辨識錯誤：'+e.error; if(e.error==='not-allowed') stopRec(); };
-  rec.onend = ()=>{ keepInterim(); if(listening){ try{ rec.lang = realLang(); rec.start(); }catch(e){ setTimeout(()=>{ try{ rec.start(); }catch(_){} }, 250); } } };   // 靜音後會自動停，這裡立刻重啟
+  recDiag = {err:'', restarts:0, lastResult:Date.now(), lastKick:Date.now()};
+  rec.onerror = e=>{ recDiag.err = e.error; if(e.error!=='no-speech' && e.error!=='aborted') $('err').textContent='辨識錯誤：'+e.error+(e.error==='service-not-allowed'?'（iPhone 請到「設定 › Siri」開啟聽寫／Siri）':''); if(e.error==='not-allowed') stopRec(); };
+  rec.onend = ()=>{ keepInterim(); recDiag.restarts++; if(listening){ try{ rec.lang = realLang(); rec.start(); }catch(e){ setTimeout(()=>{ try{ rec.start(); }catch(_){} }, 250); } } };   // 靜音後會自動停，這裡立刻重啟
   rec.keepInterim = keepInterim;
   rec.start(); listening = true; lastSound = Date.now(); startMeter();
   // 停頓 6 秒或累積超過 15 秒就送出，不用等滿字數
-  flushTimer = setInterval(()=>{ if(pending && Date.now()-pendingSince>15000) flush(); checkSilence(); }, 1000);
+  flushTimer = setInterval(()=>{ if(pending && Date.now()-pendingSince>15000) flush(); checkSilence();
+    // 看門狗：手機的辨識有時會默默停擺，超過 20 秒沒有任何結果就強制重啟一次
+    if(listening && Date.now()-recDiag.lastResult > 20000 && Date.now()-recDiag.lastKick > 20000){ recDiag.lastKick = Date.now(); try{ rec.abort(); }catch(e){} }
+  }, 1000);
   rec.onspeechend = ()=> setTimeout(()=>{ if(pending) flush(); }, 6000);
 }
 
