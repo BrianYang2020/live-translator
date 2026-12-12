@@ -178,8 +178,9 @@
     <div><label>即時翻譯</label><select id="mTrans">
       <option value="claude:claude-haiku-5-5">Claude Haiku 5.5（最省）</option>
       <option value="claude:claude-sonnet-5-5">Claude Sonnet 5.5</option>
-      <option value="gemini:gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite（便宜）</option>
-      <option value="gemini:gemini-3.5-flash">Gemini 3.5 Flash</option>
+      <option value="gemini:gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite（便宜）</option>
+      <option value="gemini:gemini-3.8-flash">Gemini 3.8 Flash</option>
+      <option value="gemini:gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite（舊）</option>
       <option value="openai:gpt-6.1-terra">OpenAI gpt-6.1-terra</option>
       <option value="openai:gpt-6.2-sol">OpenAI gpt-6.2-sol</option>
     </select></div>
@@ -188,7 +189,7 @@
       <option value="claude:claude-sonnet-5-5">Claude Sonnet 5.5</option>
       <option value="claude:claude-haiku-5-5">Claude Haiku 5.5</option>
       <option value="gemini:gemini-3.1-pro-preview">Gemini 3.1 Pro（預覽版）</option>
-      <option value="gemini:gemini-3.5-flash">Gemini 3.5 Flash</option>
+      <option value="gemini:gemini-3.8-flash">Gemini 3.8 Flash</option>
       <option value="openai:gpt-6.2-astra">OpenAI gpt-6.2-astra（旗艦）</option>
       <option value="openai:gpt-6.2-sol">OpenAI gpt-6.2-sol</option>
     </select></div>
@@ -268,7 +269,7 @@
       <hr>
       <button id="btnClear">＋ 開新會議（上一場會保留）</button>
       <button onclick="showTab('list')">📁 會議清單</button>
-      <div class="mute">版本 2026-12-12d</div>
+      <div class="mute">版本 2026-12-12e</div>
     </div>
   </div>
 </div>
@@ -278,11 +279,12 @@ const $ = id => document.getElementById(id);
 // 價格：US$／百萬 token [輸入, 輸出]；查不到價格的模型不計入花費
 const PRICE = {
   'claude:claude-haiku-5-5':[0.10,0.50], 'claude:claude-sonnet-5-5':[2,10], 'claude:claude-opus-5-5':[4,20],
-  'gemini:gemini-3.1-flash-lite':[0.25,1.5], 'gemini:gemini-3.5-flash':[1.5,9], 'gemini:gemini-3.1-pro-preview':[2,12],
+  'gemini:gemini-3.1-flash-lite':[0.25,1.5], 'gemini:gemini-3.5-flash-lite':[0.30,2.50], 'gemini:gemini-3.8-flash':[0.75,3.75], 'gemini:gemini-3.5-flash':[1.5,9], 'gemini:gemini-3.1-pro-preview':[2,12],
   'openai:gpt-6.2-sol':[2,10], 'openai:gpt-6.2-astra':[8,40]
 };
-const AUDIO_PRICE = { 'gemini:gemini-3.1-flash-lite':[0.5,1.5], 'gemini:gemini-3.5-flash':[1.5,9] };
-const STT_MODELS = { gemini:['gemini-3.1-flash-lite','gemini-3.5-flash'], openai:['gpt-transcribe','whisper-1'] };
+const AUDIO_PRICE = { 'gemini:gemini-transcribe-1':[1.25,7.5], 'gemini:gemini-3.5-transcribe':[2,12], 'gemini:gemini-3.8-flash':[0.75,3.75], 'gemini:gemini-3.5-flash-lite':[0.30,2.50], 'gemini:gemini-3.1-flash-lite':[0.5,1.5], 'gemini:gemini-3.5-flash':[1.5,9] };
+const STT_MODELS = { gemini:['gemini-transcribe-1','gemini-3.8-flash','gemini-3.5-flash-lite','gemini-3.5-transcribe','gemini-3.1-flash-lite'], openai:['gpt-transcribe','whisper-1'] };
+const STT_FALLBACK = 'gemini-3.8-flash';   // 專用轉錄模型用不了時改用這個
 const SETTINGS = ['gClientId','driveAuto','driveMin','apiKey','keyOpenAI','keyGemini','src','engine','micDevice','sttModel','segSec','lang','mTrans','mSum','mode','mixHint','chunkWords','glossary'];
 const LANG_NAME = {'zh-TW':'中文','ms-MY':'馬來文','auto':'自動'};
 const MIX = {
@@ -335,6 +337,9 @@ function save(){
 }
 function monthKey(){ const d=new Date(); return 'lt_cost_'+d.getFullYear()+'_'+(d.getMonth()+1); }
 
+// 2026-12：Gemini 推出專用轉錄模型 gemini-transcribe-1，舊設定自動換新一次；3.5 Flash 已改名 3.8 Flash
+if(!localStorage.getItem('lt_sttV2')){ if(/^gemini-3\.(1-flash-lite|5-flash)$/.test(localStorage.getItem('lt_sttModel')||'')) localStorage.setItem('lt_sttModel','gemini-transcribe-1'); localStorage.setItem('lt_sttV2','1'); }
+['lt_mTrans','lt_mSum'].forEach(k=>{ if(localStorage.getItem(k)==='gemini:gemini-3.5-flash') localStorage.setItem(k,'gemini:gemini-3.8-flash'); });
 if(localStorage.getItem('lt_segSec')==='12') localStorage.setItem('lt_segSec','8');   // 新預設：每段較短、字幕較快
 // 舊版存的模型沒有 provider 前綴，補上 claude:
 ['mTrans','mSum'].forEach(id=>{ const v=localStorage.getItem('lt_'+id); if(v && !v.includes(':')) localStorage.setItem('lt_'+id,'claude:'+v); });
@@ -345,7 +350,7 @@ SETTINGS.forEach(id=>{
 });
 const KEY_ID = {claude:'apiKey', openai:'keyOpenAI', gemini:'keyGemini'};
 const KEY_NAME = {claude:'Anthropic（Claude）', openai:'OpenAI', gemini:'Google Gemini'};
-const keyOf = prov => $(KEY_ID[prov]).value.trim();
+const keyOf = prov => $(KEY_ID[prov]).value.replace(/\s+/g,'');
 const firstRun = !keyOf('claude') && !keyOf('openai') && !keyOf('gemini');
 
 // ---------- 介面：分頁、顯示模式、提示條、選單、狀態標籤 ----------
@@ -529,8 +534,25 @@ function cleanZh(t){
        .replace(/^[「"“]\s*|\s*[」"”]$/g,'').trim();
   return z;
 }
+const badKey = {};
+const isAuthErr = t=> /invalid x-api-key|api key not valid|incorrect api key|invalid api key|authentication|unauthorized|permission_denied|401/i.test(t);
+function keyProblem(prov){
+  if(badKey[prov]) return; badKey[prov] = true;
+  const alt = ['gemini','claude','openai'].find(p=>p!==prov && keyOf(p) && !badKey[p]);
+  const altSpec = {gemini:'gemini:gemini-3.5-flash-lite', claude:'claude:claude-haiku-5-5', openai:'openai:gpt-6.2-sol'}[alt];
+  $('micWarn').style.display='block';
+  $('micWarn').innerHTML = `⚠ <b>${KEY_NAME[prov]} 的 API Key 無效</b>，翻譯暫停（字幕仍會繼續記錄）。可能是 Key 貼錯、多了空白、已被刪除或額度用完。<br>
+    <button class="primary" onclick="openSettings()">到設定更新 Key</button>
+    ${alt ? `<button onclick="useAltTranslator('${altSpec}')">改用 ${KEY_NAME[alt]} 翻譯</button>` : ''}`;
+}
+function useAltTranslator(spec){ setVal('mTrans', spec); $('micWarn').style.display='none'; retryFailed(); toast('已改用 '+spec.split(':')[1]+' 翻譯，並重翻失敗的段落','ok',4000); }
+function retryFailed(){ S.segs.forEach(g=>{ if(!g.zh && g.err){ g.err=null; translate(g); } }); render(); }
+['apiKey','keyOpenAI','keyGemini'].forEach(id=> $(id).addEventListener('change', ()=>{
+  const p = Object.keys(KEY_ID).find(k=>KEY_ID[k]===id); if(badKey[p]){ badKey[p] = false; $('micWarn').style.display='none'; retryFailed(); } }));
 function translate(seg, m){
   m = m || S;
+  const tp = parseSpec($('mTrans').value)[0];
+  if(badKey[tp]){ seg.err = KEY_NAME[tp]+' 的 API Key 無效'; if(m===S){ save(); render(); } else saveOther(m); return; }
   const ctx = m.segs.slice(Math.max(0,m.segs.indexOf(seg)-2), m.segs.indexOf(seg)).map(g=>g.en).join(' ');
   const gl = $('glossary').value.trim();
   const src = seg.lang==='zh-TW' ? '這段是中文（華語）的語音辨識稿，請修正同音錯字、整理成通順的台灣繁體中文（簡體轉繁體）'
@@ -549,7 +571,9 @@ ${gl?'主題與專有名詞：'+gl:''}`;
   const user = (ctx?`【前文，僅供理解，不要翻】${ctx}\n\n`:'') + `【請翻譯這段】${seg.en}`;
   queue = queue.then(async()=>{
     try{ seg.zh = cleanZh(await llm($('mTrans').value, sys, user, 1500, {timeoutMs:45000})); seg.err = seg.zh ? null : '模型沒有回傳譯文'; }
-    catch(e){ seg.err = e.message; if(m===S) $('err').textContent = e.message; }
+    catch(e){ seg.err = e.message;
+      if(isAuthErr(e.message)) keyProblem(parseSpec($('mTrans').value)[0]);
+      else if(m===S) $('err').textContent = e.message; }
     if(m===S){ save(); render(); scrollBottom(); } else saveOther(m);
   });
 }
@@ -770,11 +794,31 @@ function toWav(chunks, rate){
   return new Blob([buf], {type:'audio/wav'});
 }
 const LANG_HINT = {en:'英文', 'zh-TW':'中文（請用繁體字）', 'ms-MY':'馬來文'};
+let sttFallback = '';
 async function transcribe(wav, lang){
-  const prov = $('engine').value, model = $('sttModel').value.trim() || STT_MODELS[prov][0];
+  const prov = $('engine').value; let model = $('sttModel').value.trim() || STT_MODELS[prov][0];
   const gl = $('glossary').value.trim();
   if(prov==='gemini'){
     const b64 = await new Promise((ok,bad)=>{ const fr=new FileReader(); fr.onload=()=>ok(fr.result.split(',')[1]); fr.onerror=bad; fr.readAsDataURL(wav); });
+    if(/transcribe/.test(model) && sttFallback!==model){
+      // 專用轉錄模型：不吃提示詞，用 audioTranscriptionConfig 傳專有名詞；自動判斷語言（可處理混雜）
+      try{
+        const vocab = gl.split(/[,，、;；\n]+/).map(s=>s.trim()).filter(Boolean).slice(0,100);
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',
+          headers:{'content-type':'application/json','x-goog-api-key':needKey('gemini')}, signal:AbortSignal.timeout(60000),
+          body: JSON.stringify({contents:[{role:'user', parts:[{inlineData:{mimeType:'audio/wav', data:b64}}]}],
+            generationConfig:{audioTranscriptionConfig: vocab.length ? {customVocabulary:vocab} : {}}})});
+        if(!r.ok){ const m = await errMsg(r); if(r.status===400 || r.status===404) throw Object.assign(new Error(m), {unsupported:true}); throw new Error(m); }
+        const j = await r.json(), u = j.usageMetadata||{};
+        addCost('gemini:'+model, u.promptTokenCount||0, u.candidatesTokenCount||0, AUDIO_PRICE);
+        return (j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join(' ').trim();
+      }catch(e){
+        if(!e.unsupported) throw e;
+        sttFallback = model;      // 這次使用期間改用通用模型，不再重試
+        toast(`${model} 暫時無法使用（${e.message.slice(0,60)}），已自動改用 ${STT_FALLBACK} 轉錄`, 'warn', 8000);
+      }
+    }
+    if(/transcribe/.test(model)) model = STT_FALLBACK;
     const hint = LANG_HINT[lang] ? `講者主要說${LANG_HINT[lang]}。` : '講者可能說中文、英文、馬來文或混雜，照原語言轉錄，中文用繁體字。';
     const t = await llm('gemini:'+model,
       `你是逐字稿轉錄員。把音訊逐字轉錄成文字，保留原本的語言，不要翻譯、不要摘要、不要加說明或時間碼。${hint}${gl?'可能出現的專有名詞：'+gl:''}聽不到人說話就只輸出 [無語音]。`,
@@ -865,6 +909,12 @@ async function populateMics(){
   }catch(e){}
 }
 function syncUI(){
+  if($('src').value==='system' && !isCloud()){
+    const p = keyOf('gemini') ? 'gemini' : keyOf('openai') ? 'openai' : '';
+    if(p){ $('engine').value = p; try{ localStorage.setItem('lt_engine', p); }catch(e){}
+      toast('電腦聲音只能用雲端轉錄，已自動改成 '+(p==='gemini'?'Gemini':'OpenAI'),'ok',4000); }
+  }
+  $('engine').querySelector('[value=browser]').disabled = $('src').value==='system';
   const cloud = isCloud(), prov = $('engine').value;
   if(isMobile){ $('src').value='mic'; $('src').querySelector('[value=system]').disabled = true; }
   document.querySelectorAll('.cloudOnly').forEach(el=>el.style.display = cloud?'':'none');
@@ -1183,7 +1233,7 @@ function wizApply(){
     document.querySelectorAll('#wiz [data-k]').forEach(i=> setVal(KEY_ID[i.dataset.k], i.value.trim()));
     if(!keyOf('claude') && !keyOf('openai') && !keyOf('gemini')){ toast('至少要填一家的 Key 才能翻譯','warn'); return false; }
     // 依手上的 Key 自動挑模型：優先 Claude，其次 Gemini、OpenAI
-    const pick = keyOf('claude') ? ['claude:claude-haiku-5-5','claude:claude-opus-5-5'] : keyOf('gemini') ? ['gemini:gemini-3.1-flash-lite','gemini:gemini-3.5-flash'] : ['openai:gpt-6.2-sol','openai:gpt-6.2-astra'];
+    const pick = keyOf('claude') ? ['claude:claude-haiku-5-5','claude:claude-opus-5-5'] : keyOf('gemini') ? ['gemini:gemini-3.5-flash-lite','gemini:gemini-3.8-flash'] : ['openai:gpt-6.2-sol','openai:gpt-6.2-astra'];
     if(!keyOf(parseSpec($('mTrans').value)[0])) setVal('mTrans', pick[0]);
     if(!keyOf(parseSpec($('mSum').value)[0])) setVal('mSum', pick[1]);
   }
