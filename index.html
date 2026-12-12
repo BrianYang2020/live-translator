@@ -30,7 +30,7 @@
   .seg .t{font-size:12px;color:var(--mute)}
   .seg .en{color:var(--mute);font-size:14.5px}
   .seg .zh{color:var(--zh);font-size:17px;font-weight:500;margin-top:4px}
-  .seg .zh.wait{color:var(--mute);font-style:italic;font-weight:400;font-size:14px}
+  .seg .zh.wait{cursor:pointer;color:var(--mute);font-style:italic;font-weight:400;font-size:14px}
   #live{border-style:dashed}
   #live .en{color:var(--ink)}
   #summary{background:var(--card);border:2px solid var(--acc);border-radius:12px;padding:6px 18px 14px;margin-top:16px;display:none}
@@ -268,7 +268,7 @@
       <hr>
       <button id="btnClear">＋ 開新會議（上一場會保留）</button>
       <button onclick="showTab('list')">📁 會議清單</button>
-      <div class="mute">版本 2026-12-12a</div>
+      <div class="mute">版本 2026-12-12b</div>
     </div>
   </div>
 </div>
@@ -405,7 +405,7 @@ function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 function render(){
   $('segs').innerHTML = S.segs.map((g,i)=>`<div class="seg"><div class="t">${g.time}${LANG_NAME[g.lang]?'<span class="tag">'+LANG_NAME[g.lang]+'</span>':''}</div>
     <div class="en">${esc(g.en)}</div>
-    <div class="zh ${g.zh?'':'wait'}">${g.zh?esc(g.zh):(g.err?'⚠ 翻譯失敗：'+esc(g.err):'翻譯中⋯')}</div></div>`).join('');
+    <div class="zh ${g.zh?'':'wait'}" data-i="${i}">${g.zh?esc(g.zh):(g.err?'⚠ 翻譯失敗：'+esc(g.err)+'（點這裡重試）':'翻譯中⋯')}</div></div>`).join('');
   $('nSeg').textContent = S.segs.length; $('capEmpty').hidden = S.segs.length>0 || listening;
   $('sumEmpty').hidden = !!S.summary || $('sumProgress').style.display==='block';
   $('cost').textContent = S.cost.toFixed(3) + (S.uncounted?'（'+S.uncounted+' 未計）':'');
@@ -512,6 +512,23 @@ async function llm(spec, system, user, maxTokens, opts={}){
   }finally{ clearTimeout(timer); }
 }
 
+// 只取 <zh>…</zh> 裡的譯文；模型若在外面自言自語（Wait… Let me redo…）一律丟掉
+$('segs').addEventListener('click', e=>{
+  const z = e.target.closest('.zh.wait'); if(!z) return;
+  const seg = S.segs[+z.dataset.i]; if(!seg || seg.zh) return;
+  seg.err = null; z.textContent = '重新翻譯中⋯'; translate(seg);
+});
+// 網頁重新整理、或 iPhone 切到背景時中斷的翻譯，重新補上
+function resumeUntranslated(){ S.segs.forEach(g=>{ if(!g.zh && !g.err && g.en) translate(g); }); }
+function cleanZh(t){
+  const all = [...t.matchAll(/<zh>([\s\S]*?)(?:<\/zh>|$)/g)].map(m=>m[1].trim()).filter(Boolean);
+  let z = all.length ? all[all.length-1] : t;
+  z = z.replace(/<\/?zh>/g,'')
+       .replace(/[（(]\s*(?:應為|應是|可能是|疑為|此處|辨識稿)[^）)]*[）)]/g,'')
+       .split(/\n+/).filter(l=>!/^\s*(wait|hmm|let me|i need|note:|okay|ok,)/i.test(l)).join('\n')
+       .replace(/^[「"“]\s*|\s*[」"”]$/g,'').trim();
+  return z;
+}
 function translate(seg, m){
   m = m || S;
   const ctx = m.segs.slice(Math.max(0,m.segs.indexOf(seg)-2), m.segs.indexOf(seg)).map(g=>g.en).join(' ');
@@ -522,13 +539,15 @@ function translate(seg, m){
             : '這段是英文的語音辨識稿，請翻成台灣繁體中文';
   const sys = `你是同步口譯員。${src}。
 - 辨識稿可能因口音而有錯字或斷句錯誤，請依上下文推斷講者原意再翻譯。
+- 人名、地名、機構名辨識錯時，直接寫你判斷正確的名稱；真的無法判斷就照發音寫。不要加「（應為…）」「此處辨識稿有誤」這類註記。
 - 產品名、技術名詞保留英文原文（例如 Gemini、Vertex AI）。
-- 只輸出這一段的中文譯文，不要解釋、不要加引號、不要重複前文。
+- 不要解釋、不要自我修正、不要加引號、不要重複前文。
+- 輸出格式固定為：<zh>譯文</zh>，標籤外面不要有任何文字。
 ${mixRule()}
 ${gl?'主題與專有名詞：'+gl:''}`;
   const user = (ctx?`【前文，僅供理解，不要翻】${ctx}\n\n`:'') + `【請翻譯這段】${seg.en}`;
   queue = queue.then(async()=>{
-    try{ seg.zh = await llm($('mTrans').value, sys, user, 600, {timeoutMs:45000}); seg.err=null; }
+    try{ seg.zh = cleanZh(await llm($('mTrans').value, sys, user, 1500, {timeoutMs:45000})); seg.err = seg.zh ? null : '模型沒有回傳譯文'; }
     catch(e){ seg.err = e.message; if(m===S) $('err').textContent = e.message; }
     if(m===S){ save(); render(); scrollBottom(); } else saveOther(m);
   });
@@ -1076,7 +1095,7 @@ function switchTo(m){
   pending = ''; S = m; lastBackup = S.lastBackup || 0; dirty = false;
   try{ localStorage.setItem('lt_cur', S.id); }catch(e){}
   $('mTitle').value = S.title||''; $('sumProgress').style.display='none'; $('sumProgress').innerHTML='';
-  render(); showDone(); paintState(); paintDrive();
+  render(); showDone(); paintState(); paintDrive(); resumeUntranslated();
 }
 function openMeeting(id){
   const m = load('lt_m_'+id); if(!m){ toast('找不到這場會議的資料','bad'); return; }
@@ -1200,7 +1219,7 @@ function md(src){
   close(); return out;
 }
 
-render(); save(); dirty = false; showDone(); applyView(); paintState(); showTab('cap');
+render(); save(); dirty = false; showDone(); applyView(); paintState(); showTab('cap'); resumeUntranslated();
 if(firstRun && !localStorage.getItem('lt_wizDone')) openWizard(); else if(firstRun) openSettings();   // 一打開就試存一次，有問題立刻跳警告
 </script>
 </body>
