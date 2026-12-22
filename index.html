@@ -151,7 +151,7 @@
     <div><label>OpenAI</label><input id="keyOpenAI" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-..."></div>
     <div><label>Google Gemini</label><input id="keyGemini" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza..."></div>
   </div>
-  <div class="keynote">🔒 <b>建議給這個網頁另開一把專用 Key，並在各家後台設每月花費上限</b>（Anthropic Console 的 Limits、Google Cloud 的預算提醒）。Key 存在瀏覽器裡，同一個網域的其他網頁理論上讀得到；萬一外洩，損失也不會超過上限，刪掉那把 Key 就好。Key 只會直接送到 Anthropic／OpenAI／Google 官方網址，不會出現在下載檔或雲端備份裡。
+  <div class="keynote">🔒 <b>建議給這個網頁另開一把專用 Key，並在各家後台設每月花費上限</b>（Anthropic Console 開一個專用工作區並設 Spend limits；Google AI Studio 的 Spend 頁設 Monthly spend cap）。Key 存在瀏覽器裡，同一個網域的其他網頁理論上讀得到；萬一外洩，損失也不會超過上限，刪掉那把 Key 就好。Key 只會直接送到 Anthropic／OpenAI／Google 官方網址，不會出現在下載檔或雲端備份裡。
     <button type="button" id="btnClearKeys" style="margin-top:6px">清除這台裝置的 Key</button></div>
   <h4>② 聲音來源與語音辨識</h4>
   <div class="grid">
@@ -292,7 +292,7 @@
 </div>
 
 <script>
-const APP_VERSION = '2026-12-23a';   // 每次改版請更新；已開著的 App 會用它判斷要不要提示更新
+const APP_VERSION = '2026-12-23b';   // 每次改版請更新；已開著的 App 會用它判斷要不要提示更新
 const $ = id => document.getElementById(id);
 // 價格：US$／百萬 token [輸入, 輸出]；查不到價格的模型不計入花費
 const PRICE = {
