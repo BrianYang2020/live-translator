@@ -2,8 +2,18 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- 安全：只允許連到必要的 API 網域，就算頁面被塞進惡意內容，也不能把 Key 送到別的網站 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src 'self' https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <title>即時字幕翻譯＋會議彙整</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#c2410c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="即時字幕">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
   :root{--bg:#f7f6f3;--card:#fff;--ink:#1f2328;--mute:#6b7280;--line:#e5e2dc;--acc:#c2410c;--ok:#15803d;--zh:#0f3d6e}
   @media (prefers-color-scheme:dark){:root{--bg:#16171a;--card:#1f2125;--ink:#e8e6e1;--mute:#9aa0a6;--line:#33353a;--acc:#fb923c;--ok:#4ade80;--zh:#93c5fd}}
@@ -99,6 +109,10 @@
   .mitem .del{color:#dc2626}
   .usage{display:inline-block;width:90px;height:7px;border-radius:4px;background:var(--line);vertical-align:middle;overflow:hidden;margin:0 4px}
   .usage i{display:block;height:100%;background:var(--ok)}
+  #updBar{position:fixed;left:0;right:0;top:0;z-index:40;background:var(--acc);color:#fff;padding:8px 14px;padding-top:max(8px,env(safe-area-inset-top));display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;font-size:15px}
+  #updBar button{background:#fff;color:var(--acc);border:0;font-weight:600}
+  .keynote{font-size:13px;color:var(--mute);margin-top:6px}
+  .keynote b{color:var(--ink)}
   /* 設定精靈 */
   #wiz{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:14px}
   #wiz .box{background:var(--card);color:var(--ink);border-radius:16px;max-width:560px;width:100%;max-height:92vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.4)}
@@ -133,10 +147,12 @@
   <button type="button" onclick="openWizard()" style="margin-top:8px">🧭 用設定精靈一步步設定</button>
   <h4>① API Key（只存在這台裝置的瀏覽器，三家擇一或都填）</h4>
   <div class="grid">
-    <div><label>Anthropic（Claude）</label><input id="apiKey" type="password" placeholder="sk-ant-..."></div>
-    <div><label>OpenAI</label><input id="keyOpenAI" type="password" placeholder="sk-..."></div>
-    <div><label>Google Gemini</label><input id="keyGemini" type="password" placeholder="AIza..."></div>
+    <div><label>Anthropic（Claude）</label><input id="apiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-..."></div>
+    <div><label>OpenAI</label><input id="keyOpenAI" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-..."></div>
+    <div><label>Google Gemini</label><input id="keyGemini" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza..."></div>
   </div>
+  <div class="keynote">🔒 <b>建議給這個網頁另開一把專用 Key，並在各家後台設每月花費上限</b>（Anthropic Console 的 Limits、Google Cloud 的預算提醒）。Key 存在瀏覽器裡，同一個網域的其他網頁理論上讀得到；萬一外洩，損失也不會超過上限，刪掉那把 Key 就好。Key 只會直接送到 Anthropic／OpenAI／Google 官方網址，不會出現在下載檔或雲端備份裡。
+    <button type="button" id="btnClearKeys" style="margin-top:6px">清除這台裝置的 Key</button></div>
   <h4>② 聲音來源與語音辨識</h4>
   <div class="grid">
     <div><label>聲音來源</label>
@@ -269,12 +285,14 @@
       <hr>
       <button id="btnClear">＋ 開新會議（上一場會保留）</button>
       <button onclick="showTab('list')">📁 會議清單</button>
-      <div class="mute">版本 2026-12-12e</div>
+      <button id="btnInstall" hidden>📲 安裝成 App（加到主畫面）</button>
+      <div class="mute">版本 <span id="appVer"></span></div>
     </div>
   </div>
 </div>
 
 <script>
+const APP_VERSION = '2026-12-23a';   // 每次改版請更新；已開著的 App 會用它判斷要不要提示更新
 const $ = id => document.getElementById(id);
 // 價格：US$／百萬 token [輸入, 輸出]；查不到價格的模型不計入花費
 const PRICE = {
@@ -406,7 +424,7 @@ $('lang').addEventListener('change', ()=>{ if(listening && !isCloud() && curLang
 paintLangs();
 
 // ---------- rendering ----------
-function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function render(){
   $('segs').innerHTML = S.segs.map((g,i)=>`<div class="seg"><div class="t">${g.time}${LANG_NAME[g.lang]?'<span class="tag">'+LANG_NAME[g.lang]+'</span>':''}</div>
     <div class="en">${esc(g.en)}</div>
@@ -1274,7 +1292,7 @@ $('btnClear').onclick = ()=> newMeetingAction();
 function md(src){
   const lines = src.split('\n'); let out='', inList=false, inTable=false;
   const inline = s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`(.+?)`/g,'<code>$1</code>')
-    .replace(/\[(.+?)\]\((https?:[^)]+)\)/g,'<a href="$2" target="_blank">$1</a>');
+    .replace(/\[(.+?)\]\((https:\/\/[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   const close=()=>{ if(inList){out+='</ul>';inList=false} if(inTable){out+='</table>';inTable=false} };
   for(const l of lines){
     if(/^\|/.test(l)){
@@ -1293,6 +1311,60 @@ function md(src){
   }
   close(); return out;
 }
+
+
+// ---------- Key 清除 ----------
+$('btnClearKeys').onclick = ()=>{
+  const b = $('btnClearKeys');
+  if(!b.dataset.sure){ b.dataset.sure = '1'; b.textContent = '再按一次確認清除（三家 Key 都會從這台裝置刪掉）'; setTimeout(()=>{ delete b.dataset.sure; b.textContent='清除這台裝置的 Key'; }, 5000); return; }
+  delete b.dataset.sure; b.textContent = '清除這台裝置的 Key';
+  ['apiKey','keyOpenAI','keyGemini'].forEach(id=>{ $(id).value=''; try{ localStorage.removeItem('lt_'+id); }catch(e){} });
+  toast('已清除這台裝置上的 Key','ok',3500);
+};
+
+// ---------- 可安裝 App（PWA）、自動更新、螢幕常亮 ----------
+$('appVer').textContent = APP_VERSION;
+const isStandalone = ()=> matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+if('serviceWorker' in navigator && location.protocol === 'https:'){
+  navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).catch(()=>{});
+}
+// 已經開著的 App（手機常常好幾天不關）回到前景時，檢查有沒有新版
+let updShown = false;
+async function checkUpdate(){
+  if(updShown || !navigator.onLine) return;
+  try{
+    const r = await fetch('index.html?check='+Date.now(), {cache:'no-store'}); if(!r.ok) return;
+    const m = (await r.text()).match(/const APP_VERSION = '([^']+)'/);
+    if(m && m[1] !== APP_VERSION) showUpdateBar(m[1]);
+  }catch(e){}
+}
+function showUpdateBar(v){
+  updShown = true;
+  const d = document.createElement('div'); d.id = 'updBar';
+  d.innerHTML = `<span>有新版本（${esc(v)}）${listening?'，錄完再更新也可以':''}</span><button id="updGo">立即更新</button><button id="updLater">稍後</button>`;
+  document.body.appendChild(d);
+  $('updGo').onclick = ()=>{ if(listening) stopRec(); setTimeout(()=>location.reload(), 300); };
+  $('updLater').onclick = ()=> d.remove();
+}
+setTimeout(checkUpdate, 4000);
+setInterval(()=>{ if(document.visibilityState==='visible') checkUpdate(); }, 30*60000);
+// 切到背景再回來：螢幕常亮會被系統收回，聆聽中就重新要一次
+document.addEventListener('visibilitychange', ()=>{
+  if(document.visibilityState !== 'visible') return;
+  checkUpdate();
+  if(listening){ try{ navigator.wakeLock?.request('screen').catch(()=>{}); }catch(e){} }
+});
+// 安裝按鈕：Chrome／Edge 用瀏覽器的安裝視窗，Safari 顯示做法
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e=>{ e.preventDefault(); installEvt = e; $('btnInstall').hidden = false; });
+window.addEventListener('appinstalled', ()=>{ $('btnInstall').hidden = true; toast('✅ 已安裝，之後可以從主畫面／應用程式直接開','ok',5000); });
+if(!isStandalone() && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) $('btnInstall').hidden = false;
+$('btnInstall').onclick = async ()=>{
+  if(installEvt){ installEvt.prompt(); installEvt = null; return; }
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints>1 && /Macintosh/.test(navigator.userAgent));
+  toast(ios ? '用 Safari 打開這頁 → 按「分享」→「加入主畫面」→ 打開「以網頁 App 開啟」→ 加入'
+            : 'Safari：選單「檔案」→「加入 Dock」。Chrome：網址列右側的安裝圖示。', 'info', 12000);
+};
 
 render(); save(); dirty = false; showDone(); applyView(); paintState(); showTab('cap'); resumeUntranslated();
 if(firstRun && !localStorage.getItem('lt_wizDone')) openWizard(); else if(firstRun) openSettings();   // 一打開就試存一次，有問題立刻跳警告

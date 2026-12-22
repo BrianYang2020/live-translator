@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "即時字幕翻譯＋會議彙整",
+  "short_name": "即時字幕",
+  "description": "現場或線上會議的即時字幕翻譯，結束後自動彙整重點與待辦。",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f6f3",
+  "theme_color": "#c2410c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
