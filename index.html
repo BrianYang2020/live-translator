@@ -112,6 +112,13 @@
   #updBar{position:fixed;left:0;right:0;top:0;z-index:40;background:var(--acc);color:#fff;padding:8px 14px;padding-top:max(8px,env(safe-area-inset-top));display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;font-size:15px}
   #updBar button{background:#fff;color:var(--acc);border:0;font-weight:600}
   .keynote{font-size:13px;color:var(--mute);margin-top:6px}
+  #wakeWarn{display:none;background:#fef3c7;color:#78350f;border:1px solid #f59e0b;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:14px}
+  #wakeWarn button{margin:6px 8px 0 0}
+  #wakeChip{cursor:pointer}
+  #impBox{display:none;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:12px 14px;margin:0 0 12px;font-size:15px}
+  #impBox .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:8px 0}
+  #impBox .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
+  #impBox button{margin:8px 8px 0 0}
   .keynote b{color:var(--ink)}
   /* 設定精靈 */
   #wiz{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:14px}
@@ -227,6 +234,7 @@
 
 <div class="status">
   <span class="chip" id="chipRec"><span class="dot" id="dot"></span><span id="recState">未聆聽</span></span>
+  <span class="chip" id="wakeChip" hidden title="點這裡看說明"></span>
   <span class="chip">📝 <b id="nSeg">0</b> 段</span>
   <span class="chip" title="本場花費／本月累計（估算）">💰 US$<b id="cost">0.000</b><span class="mute">／月 US$<b id="costMonth">0.00</b></span></span>
   <span class="chip" id="micBox" style="display:none">🎤 <span class="meter"><i id="micLvl"></i></span> <span id="micName" class="mute"></span></span>
@@ -236,6 +244,7 @@
 <div class="alarm" id="saveAlarm"></div>
 <div class="alarm warn" id="driveAlarm"></div>
 <div id="micWarn"></div>
+<div id="wakeWarn"></div>
 
 <div class="titlebar"><input id="mTitle" placeholder="會議名稱（例如：Google 研討會 Day 1）" title="會議名稱會用在雲端硬碟的檔名"></div>
 <div class="tabs">
@@ -245,6 +254,8 @@
   <span class="viewSel" id="viewBox">顯示
     <select id="view"><option value="pair">原文＋翻譯</option><option value="zh">只看翻譯</option><option value="big">大字幕</option></select></span>
 </div>
+<input type="file" id="audioFile" accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.flac,.opus,.webm" hidden>
+<div id="impBox"></div>
 <div id="paneCap">
   <div id="segs"></div>
   <div class="seg" id="live" style="display:none"><div class="t">辨識中⋯</div><div class="en" id="liveEn"></div></div>
@@ -253,6 +264,7 @@
 <div id="paneList" hidden>
   <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
     <button class="primary" onclick="newMeetingAction()">＋ 開新會議</button>
+    <button onclick="pickAudio()">🎧 匯入錄音檔</button>
     <span class="mute" id="storeInfo"></span>
   </div>
   <div id="mList"></div>
@@ -285,6 +297,7 @@
       <hr>
       <button id="btnClear">＋ 開新會議（上一場會保留）</button>
       <button onclick="showTab('list')">📁 會議清單</button>
+      <button onclick="pickAudio()">🎧 匯入錄音檔（語音備忘錄等）</button>
       <button id="btnInstall" hidden>📲 安裝成 App（加到主畫面）</button>
       <div class="mute">版本 <span id="appVer"></span></div>
     </div>
@@ -292,7 +305,7 @@
 </div>
 
 <script>
-const APP_VERSION = '2026-12-23b';   // 每次改版請更新；已開著的 App 會用它判斷要不要提示更新
+const APP_VERSION = '2026-12-23c';   // 每次改版請更新；已開著的 App 會用它判斷要不要提示更新
 const $ = id => document.getElementById(id);
 // 價格：US$／百萬 token [輸入, 輸出]；查不到價格的模型不計入花費
 const PRICE = {
@@ -902,7 +915,7 @@ async function startRec(){
   recStart = Date.now(); clearInterval(recTick); recTick = setInterval(paintState, 1000);
   $('btnRec').className='rec';
   $('dot').classList.add('on'); paintState();
-  try{ navigator.wakeLock?.request('screen').catch(()=>{}); }catch(e){}
+  requestWake();
 }
 function stopRec(){
   setTimeout(()=>driveBackup(), 3000);
@@ -912,7 +925,7 @@ function stopRec(){
   if(!sttWaiting) $('live').style.display='none';
   if(recStart){ S.recMs = (S.recMs||0) + Date.now()-recStart; recStart = 0; save(); }
   clearInterval(recTick); $('btnRec').className='primary';
-  $('dot').classList.remove('on'); paintState();
+  $('dot').classList.remove('on'); paintState(); releaseWake();
 }
 $('btnRec').onclick = ()=> listening?stopRec():startRec();
 
@@ -1313,6 +1326,129 @@ function md(src){
 }
 
 
+
+// ---------- 匯入錄音檔：鎖螢幕也能錄（語音備忘錄），下課再轉成逐字稿 ----------
+// 檔案先傳到 Gemini（Files API，用完就刪），再請模型整段逐字轉錄、每段標時間；太長會自動分幾輪接續
+const AUDIO_MIME = {m4a:'audio/m4a', mp3:'audio/mp3', wav:'audio/wav', aac:'audio/aac', ogg:'audio/ogg', oga:'audio/ogg', flac:'audio/flac', opus:'audio/opus', webm:'audio/webm', aiff:'audio/aiff', aif:'audio/aiff'};
+let imp = null;     // 進行中的匯入 {ctrl, file, dur}
+function pickAudio(){
+  if(imp && imp.running){ toast('已經有一個錄音檔在轉錄中','warn'); showTab('cap'); return; }
+  if(!keyOf('gemini')){ openSettings(); toast('匯入錄音檔要用 Gemini 轉錄，請先在設定填入 Google Gemini 的 Key','warn',7000); return; }
+  $('audioFile').value = ''; $('audioFile').click();
+}
+const fmtClock = sec=>{ sec = Math.max(0, Math.round(sec)); const h=Math.floor(sec/3600), m=Math.floor(sec%3600/60), s=sec%60;
+  return (h?h+':'+String(m).padStart(2,'0'):String(m).padStart(2,'0'))+':'+String(s).padStart(2,'0'); };
+const tsSec = t=>{ const p=t.split(':').map(Number); return p.length===3 ? p[0]*3600+p[1]*60+p[2] : p[0]*60+p[1]; };
+function audioDuration(file){
+  return new Promise(ok=>{ const a = document.createElement('audio'), u = URL.createObjectURL(file); let done=false;
+    const fin = v=>{ if(done) return; done=true; URL.revokeObjectURL(u); ok(isFinite(v)&&v>0 ? v : 0); };
+    a.preload='metadata'; a.onloadedmetadata = ()=>fin(a.duration); a.onerror = ()=>fin(0); setTimeout(()=>fin(0), 8000); a.src = u; });
+}
+function impModel(){ const m = $('sttModel').value.trim(); return (!m || /transcribe/.test(m) || !/^gemini/.test(m)) ? STT_FALLBACK : m; }
+$('audioFile').onchange = async ()=>{
+  const file = $('audioFile').files[0]; if(!file) return;
+  const ext = (file.name.split('.').pop()||'').toLowerCase();
+  const mime = AUDIO_MIME[ext] || (/^audio\//.test(file.type) ? file.type : '');
+  if(!mime){ toast('這個檔案格式不支援，請用 m4a、mp3、wav、aac、ogg 或 flac','bad',7000); return; }
+  showTab('cap');
+  const dur = await audioDuration(file);
+  const model = impModel(), p = AUDIO_PRICE['gemini:'+model] || [1,5];
+  const estSec = dur || file.size/8000;                        // 不知道長度時，用約 64kbps 估
+  const rounds = Math.max(1, Math.ceil(estSec/2400));
+  const est = (estSec*32*rounds*p[0] + estSec*5*p[1])/1e6;     // 音訊每秒 32 token，每輪都要讀整個檔
+  imp = {file, mime, dur, running:false};
+  const box = $('impBox'); box.style.display='block';
+  box.innerHTML = `<b>🎧 匯入錄音檔</b><br>${esc(file.name)}｜${dur?'長度 '+fmtClock(dur):'長度未知'}｜${(file.size/1048576).toFixed(1)} MB<br>
+    <span class="mute">會開一場新會議，用 Gemini（${esc(model)}）轉成逐字稿並逐段翻譯，預估約 US$${est.toFixed(2)}。錄音檔只會暫存在 Gemini，轉完就刪除。</span><br>
+    <button class="primary" id="impGo">開始轉錄</button><button id="impNo">取消</button>`;
+  $('impNo').onclick = ()=>{ box.style.display='none'; imp = null; };
+  $('impGo').onclick = ()=> runImport();
+};
+async function geminiUpload(file, mime, signal){
+  const key = needKey('gemini');
+  const r1 = await fetch('https://generativelanguage.googleapis.com/upload/v1beta/files', {method:'POST', signal,
+    headers:{'x-goog-api-key':key, 'X-Goog-Upload-Protocol':'resumable', 'X-Goog-Upload-Command':'start',
+      'X-Goog-Upload-Header-Content-Length':String(file.size), 'X-Goog-Upload-Header-Content-Type':mime, 'content-type':'application/json'},
+    body: JSON.stringify({file:{display_name:'live-translator-import'}})});
+  if(!r1.ok) throw new Error('上傳失敗：'+await errMsg(r1));
+  const url = r1.headers.get('x-goog-upload-url');
+  if(!url) return null;                                        // 瀏覽器讀不到上傳網址：改用直接夾帶
+  const r2 = await fetch(url, {method:'POST', signal, headers:{'X-Goog-Upload-Offset':'0', 'X-Goog-Upload-Command':'upload, finalize'}, body:file});
+  if(!r2.ok) throw new Error('上傳失敗：'+await errMsg(r2));
+  let f = (await r2.json()).file;
+  for(let i=0; f.state==='PROCESSING' && i<60; i++){
+    await new Promise(r=>setTimeout(r, 2000));
+    const r3 = await fetch('https://generativelanguage.googleapis.com/v1beta/'+f.name, {headers:{'x-goog-api-key':key}, signal});
+    if(r3.ok) f = await r3.json();
+  }
+  if(f.state==='FAILED') throw new Error('Gemini 無法處理這個錄音檔');
+  return f;
+}
+function geminiDelete(f){ if(!f) return; fetch('https://generativelanguage.googleapis.com/v1beta/'+f.name, {method:'DELETE', headers:{'x-goog-api-key':keyOf('gemini')}}).catch(()=>{}); }
+function addImportedSeg(text, label, m){
+  const seg = {time:label, en:text, zh:'', lang:'auto'};
+  m.segs.push(seg);
+  if(m===S){ save(); render(); scrollBottom(); } else saveOther(m);
+  translate(seg, m);
+}
+async function runImport(){
+  if(!imp || imp.running) return;
+  const {file, mime, dur} = imp; imp.running = true; const ctrl = imp.ctrl = new AbortController();
+  if(listening) stopRec();
+  const m = newMeeting(); m.title = file.name.replace(/\.[^.]+$/,'');
+  m.started = new Date((file.lastModified||Date.now()) - dur*1000).toISOString(); m.imported = true;
+  switchTo(m); save();
+  const box = $('impBox');
+  const paint = (msg, pct)=>{ box.innerHTML = `<b>🎧 ${esc(m.title)}</b><br><span id="impMsg">${msg}</span><div class="bar"><i style="width:${pct||0}%"></i></div><button id="impStop">停止</button>`;
+    $('impStop').onclick = ()=> ctrl.abort('cancel'); };
+  paint('上傳錄音檔到 Gemini⋯', 2);
+  let gfile = null, n = 0;
+  try{
+    gfile = await geminiUpload(file, mime, ctrl.signal);
+    let audioPart;
+    if(gfile) audioPart = {fileData:{mimeType:gfile.mimeType||mime, fileUri:gfile.uri}};
+    else if(file.size <= 14*1048576){
+      const b64 = await new Promise((ok,bad)=>{ const fr=new FileReader(); fr.onload=()=>ok(fr.result.split(',')[1]); fr.onerror=bad; fr.readAsDataURL(file); });
+      audioPart = {inlineData:{mimeType:mime, data:b64}};
+    } else throw new Error('這個瀏覽器沒辦法上傳大檔案到 Gemini，請改用電腦版 Chrome，或把錄音剪短一點（14 MB 以內）');
+    const gl = $('glossary').value.trim(), model = impModel();
+    const sys = `你是逐字稿轉錄員。把音訊從頭到尾逐字轉錄，保留原本的語言（中文用台灣繁體字），不要翻譯、不要摘要、不要省略、不要加說明。
+每 20 到 60 秒、在講者換氣或換話題處分一段，每段單獨一行，開頭標時間 [時:分:秒]，例如 [0:01:05] 接著是那段的逐字內容。
+聽不清楚的字標〔聽不清〕。沒有人說話的長段落直接跳過。全部轉錄完畢後，最後一行只輸出 [完]。
+${gl?'可能出現的專有名詞：'+gl:''}`;
+    let last = -1, lastLabel = '0:00:00';
+    const maxRounds = Math.max(3, Math.ceil((dur||7200)/1200)+2);
+    for(let round=0; round<maxRounds; round++){
+      const ask = round===0 ? '請從頭開始轉錄這段錄音。' : `上一輪已經轉錄到 [${lastLabel}]。請從 ${lastLabel} 之後接著轉錄，不要重複前面的內容。`;
+      const opts = {timeoutMs:600000, signal:ctrl.signal, priceTable:AUDIO_PRICE, onText: t=>{
+        const all = [...t.matchAll(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g)]; const cur = all.length ? tsSec(all[all.length-1][1]) : Math.max(0,last);
+        paint(`轉錄中⋯ 已到 ${fmtClock(cur)}${dur?' / '+fmtClock(dur):''}（${n} 段）`, dur ? Math.min(97, 5+cur/dur*92) : 30); }};
+      const text = await llm('gemini:'+model, sys, [audioPart, {text:ask}], 8000, opts);
+      const done = /\[完\]\s*$/.test(text.trim());
+      // 解析：每行 [時間] 內容；沒標時間的行併到上一段
+      const paras = [];
+      for(const line of text.replace(/\[完\]/g,'').split(/\n+/)){
+        const mm = line.match(/^\s*\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.*)$/);
+        if(mm) paras.push({t:tsSec(mm[1]), text:mm[2].trim()});
+        else if(line.trim() && paras.length) paras[paras.length-1].text += ' ' + line.trim();
+        else if(line.trim()) paras.push({t:Math.max(0,last), text:line.trim()});
+      }
+      let added = 0;
+      for(const p of paras){ if(p.t <= last || !p.text) continue; addImportedSeg(p.text, '錄音 '+fmtClock(p.t), m); last = p.t; lastLabel = fmtClock(p.t).padStart(7,'0:'); n++; added++; }
+      if(done || !added) break;
+      if(!opts.truncated && dur && last >= dur - 90) break;
+    }
+    if(!n) throw new Error('沒有轉錄出內容，可能是錄音太小聲或格式不支援');
+    box.innerHTML = `✅ <b>轉錄完成</b>：共 ${n} 段${dur && last < dur-180 ? `（只轉到 ${fmtClock(last)}，後面可能漏了，可再匯入一次）`:''}。翻譯會陸續出現，完成後按下方「結束並彙整」產生重點。<br><button onclick="$('impBox').style.display='none'">知道了</button>`;
+    toast('✅ 錄音檔轉錄完成','ok',5000);
+  }catch(e){
+    const msg = ctrl.signal.aborted ? `已停止（已轉錄 ${n} 段，都保留在這場會議）` : '❌ 匯入失敗：'+esc(e.message);
+    box.innerHTML = `${msg}<br><button onclick="$('impBox').style.display='none'">關閉</button>`;
+  }finally{
+    geminiDelete(gfile); imp = null; save(); linkedBackup();
+  }
+}
+
 // ---------- Key 清除 ----------
 $('btnClearKeys').onclick = ()=>{
   const b = $('btnClearKeys');
@@ -1348,11 +1484,54 @@ function showUpdateBar(v){
 }
 setTimeout(checkUpdate, 4000);
 setInterval(()=>{ if(document.visibilityState==='visible') checkUpdate(); }, 30*60000);
-// 切到背景再回來：螢幕常亮會被系統收回，聆聽中就重新要一次
-document.addEventListener('visibilitychange', ()=>{
-  if(document.visibilityState !== 'visible') return;
+// ---------- 螢幕常亮：iPhone／iPad 鎖螢幕或切到別的 App 時，網頁就收不到聲音 ----------
+let wakeSentinel = null, wakeOK = null, hiddenAt = 0, wasListening = false;
+const WAKE_HELP = '鎖螢幕或切到別的 App 時，網頁就收不到聲音。最保險：上課前到 iPhone／iPad 的「設定 → 螢幕顯示與亮度 → 自動鎖定」改成「永不」，並關掉低耗電模式（開著時自動鎖定會固定 30 秒），下課再改回來。也可以改用語音備忘錄錄音，下課再按「⋯ 更多 → 匯入錄音檔」。';
+async function requestWake(){
+  if(!listening) return;
+  if(!('wakeLock' in navigator)){ wakeOK = false; paintWake(); return; }
+  try{
+    const w = await navigator.wakeLock.request('screen');
+    wakeSentinel = w; wakeOK = true;
+    w.addEventListener('release', ()=>{ if(wakeSentinel !== w) return; wakeSentinel = null; wakeOK = false; paintWake();
+      if(listening && document.visibilityState==='visible') setTimeout(requestWake, 800); });
+  }catch(e){ wakeOK = false; }
+  paintWake();
+}
+function releaseWake(){ const w = wakeSentinel; wakeSentinel = null; wakeOK = null; try{ w?.release(); }catch(e){} paintWake(); }
+let wakeWarned = false;
+function paintWake(){
+  const c = $('wakeChip');
+  if(!listening || wakeOK===null){ c.hidden = true; $('wakeWarn').style.display='none'; return; }
+  c.hidden = false;
+  if(wakeOK){ c.className = 'chip ok'; c.textContent = '☀ 螢幕常亮'; $('wakeWarn').style.display='none'; return; }
+  c.className = 'chip bad'; c.textContent = '⚠ 螢幕可能自動鎖定';
+  if(!wakeWarned && isMobile){ wakeWarned = true; showWakeWarn('⚠ <b>這台裝置沒辦法讓螢幕保持亮著。</b>'); }
+}
+function showWakeWarn(head){
+  $('wakeWarn').style.display='block';
+  $('wakeWarn').innerHTML = `${head}<br>${WAKE_HELP}<br><button onclick="requestWake()">再試一次保持常亮</button><button onclick="$('wakeWarn').style.display='none'">知道了</button>`;
+}
+$('wakeChip').onclick = ()=> showWakeWarn(wakeOK ? '☀ <b>目前螢幕會保持亮著。</b>只要不按側邊鍵、不切到別的 App，就會一直收音。' : '⚠ <b>目前沒辦法讓螢幕保持亮著。</b>');
+// 切到背景再回來：重新要螢幕常亮、喚醒收音，並告訴使用者中間漏了多久
+document.addEventListener('visibilitychange', async ()=>{
+  if(document.visibilityState === 'hidden'){ hiddenAt = Date.now(); wasListening = listening; return; }
   checkUpdate();
-  if(listening){ try{ navigator.wakeLock?.request('screen').catch(()=>{}); }catch(e){} }
+  const gap = hiddenAt ? Math.round((Date.now()-hiddenAt)/1000) : 0; hiddenAt = 0;
+  if(listening){
+    requestWake();
+    if(cap){
+      try{ if(cap.ctx.state !== 'running') await cap.ctx.resume(); }catch(e){}
+      const tr = cap.stream.getAudioTracks()[0];
+      if(!tr || tr.readyState==='ended' || cap.ctx.state !== 'running'){
+        try{ stopCloudRec(); await startCloudRec(); }catch(e){ stopRec(); $('err').textContent = '收音被系統中斷了，請按「● 繼續聆聽」'; }
+      }
+    }
+    if(gap >= 3 && isMobile) toast(`剛剛有 ${gap} 秒畫面不在前景（鎖螢幕或切換 App），這段時間沒有收到聲音`, 'warn', 9000);
+  } else if(wasListening && gap >= 3){
+    showWakeWarn(`⚠ <b>剛剛鎖螢幕或切換 App 時，收音被系統停止了（約 ${gap} 秒）。</b>請按「● 繼續聆聽」。`);
+  }
+  wasListening = false;
 });
 // 安裝按鈕：Chrome／Edge 用瀏覽器的安裝視窗，Safari 顯示做法
 let installEvt = null;
