@@ -55,7 +55,7 @@
   .meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .1s}
   .donebar{display:none;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:10px;font-size:15px}
   .donebar button{margin:6px 8px 0 0}
-  .alarm{display:none;position:sticky;top:58px;z-index:7;background:#b91c1c;color:#fff;border-radius:12px;padding:12px 16px;margin:0 0 10px;font-size:15px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+  .alarm{display:none;position:sticky;top:var(--hdr,58px);z-index:7;background:#b91c1c;color:#fff;border-radius:12px;padding:12px 16px;margin:0 0 10px;font-size:15px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
   .alarm.warn{background:#c2410c}
   .alarm button{background:#fff;color:#b91c1c;border:0;margin:6px 8px 0 0;padding:6px 12px;font-weight:600}
   #micWarn{display:none;background:#fef3c7;color:#78350f;border:1px solid #f59e0b;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:14px}
@@ -112,6 +112,14 @@
   #updBar{position:fixed;left:0;right:0;top:0;z-index:40;background:var(--acc);color:#fff;padding:8px 14px;padding-top:max(8px,env(safe-area-inset-top));display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;font-size:15px}
   #updBar button{background:#fff;color:var(--acc);border:0;font-weight:600}
   .keynote{font-size:13px;color:var(--mute);margin-top:6px}
+  /* 往下捲時：頂列多一行精簡狀態，警告固定在頂列下方 */
+  #mini{flex-basis:100%;display:none;gap:12px;align-items:center;font-size:13px;white-space:nowrap;overflow:hidden;color:var(--ink);margin-top:-2px}
+  #mini.on{display:flex}
+  #mini .rec{color:#dc2626;font-weight:600}
+  #mini .bad{color:#fff;background:#dc2626;border-radius:999px;padding:0 7px;font-weight:600}
+  #mini .meter{width:46px}
+  #micWarn,#wakeWarn{position:sticky;top:var(--hdr,58px);z-index:6;box-shadow:0 3px 10px rgba(0,0,0,.18)}
+  @media (max-width:600px){ #micWarn,#wakeWarn{font-size:13px;padding:6px 10px;line-height:1.45} }
   #wakeWarn{display:none;background:#fef3c7;color:#78350f;border:1px solid #f59e0b;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:14px}
   #wakeWarn button{margin:6px 8px 0 0}
   #wakeChip{cursor:pointer}
@@ -146,6 +154,7 @@
   <button id="btnBackupTop" class="icon" title="立刻把目前的字幕與彙整存到 Google 雲端硬碟">☁</button>
   <button id="btnSettings" class="icon" title="設定">⚙</button>
   <button id="btnRec" class="primary">● 開始聆聽</button>
+  <div id="mini"><span id="mRec"></span><span id="mWake"></span><span>📝 <b id="mSeg">0</b></span><span>💰 US$<b id="mCost">0</b></span><span class="meter" id="mMeter"><i id="micLvl2"></i></span><span id="mDrive" class="mute"></span></div>
 </header>
 
 <main>
@@ -305,7 +314,8 @@
 </div>
 
 <script>
-const APP_VERSION = '2026-12-23c';   // 每次改版請更新；已開著的 App 會用它判斷要不要提示更新
+const APP_VERSION = '2026-12-23d';
+let miniReady = false;   // 精簡狀態列：等整個程式載入完才開始畫   // 每次改版請更新；已開著的 App 會用它判斷要不要提示更新
 const $ = id => document.getElementById(id);
 // 價格：US$／百萬 token [輸入, 輸出]；查不到價格的模型不計入花費
 const PRICE = {
@@ -412,7 +422,7 @@ function toast(msg, kind='info', ms=4500){
 new MutationObserver(()=>{ const t=$('err').textContent.trim(); if(t) toast('⚠ '+t, 'bad', 7000); }).observe($('err'), {childList:true, characterData:true, subtree:true});
 // 雲端狀態標籤上色
 new MutationObserver(()=>{ const c=$('driveState'), t=c.textContent; c.hidden = !t;
-  c.className = 'chip ' + (/失敗/.test(t)?'bad':/備份中/.test(t)?'busy':/已備份/.test(t)?'ok':''); }).observe($('driveState'), {childList:true, characterData:true, subtree:true});
+  c.className = 'chip ' + (/失敗/.test(t)?'bad':/備份中/.test(t)?'busy':/已備份/.test(t)?'ok':''); paintMini(); }).observe($('driveState'), {childList:true, characterData:true, subtree:true});
 $('btnMore').onclick = e=>{ e.stopPropagation(); $('menu').hidden = !$('menu').hidden; };
 document.addEventListener('click', e=>{ if(!$('menu').hidden && !e.target.closest('.menu')) $('menu').hidden = true; });
 $('menu').addEventListener('click', e=>{ if(e.target.tagName==='BUTTON') setTimeout(()=>$('menu').hidden = true, 0); });
@@ -448,6 +458,7 @@ function render(){
   $('costMonth').textContent = (+localStorage.getItem(monthKey())||0).toFixed(2);
   if(S.summary){ $('summary').style.display='block'; $('summary').innerHTML = md(S.summary); }
   else $('summary').style.display='none';
+  paintMini();
 }
 // 自動跟隨：使用者停在底部附近才自動捲；往上翻看舊字幕時不打擾，並顯示「跳到最新」
 let follow = true;
@@ -672,7 +683,7 @@ async function startMeter(){
     micCtx.createMediaStreamSource(micStream).connect(an);
     const buf = new Float32Array(an.fftSize);
     const loop = ()=>{ an.getFloatTimeDomainData(buf); let pk=0; for(const v of buf) pk=Math.max(pk,Math.abs(v));
-      $('micLvl').style.width = Math.min(100, pk*250)+'%'; if(pk>0.03) heard(); micRAF = requestAnimationFrame(loop); };
+      setLvl(pk); if(pk>0.03) heard(); micRAF = requestAnimationFrame(loop); };
     loop();
   }catch(e){}
 }
@@ -762,7 +773,7 @@ async function startCloudRec(){
     if(!cap) return;
     const d = new Float32Array(e.inputBuffer.getChannelData(0)); let pk=0;
     for(const v of d) pk = Math.max(pk, Math.abs(v));
-    $('micLvl').style.width = Math.min(100, pk*250)+'%';
+    setLvl(pk);
     if(!cap.chunks.length) cap.startAt = new Date();
     cap.chunks.push(d); cap.samples += d.length;
     const now = Date.now(), dur = cap.samples/cap.rate;
@@ -895,6 +906,7 @@ function paintState(){
     $('recState').textContent = S.recMs ? `已暫停（共 ${t}）` : '未聆聽'; $('chipRec').className='chip';
     $('btnRec').textContent = S.recMs ? '● 繼續聆聽' : '● 開始聆聽';
   }
+  paintMini();
 }
 async function startRec(){
   $('err').textContent='';
@@ -1449,6 +1461,36 @@ ${gl?'可能出現的專有名詞：'+gl:''}`;
   }
 }
 
+
+// ---------- 精簡狀態列：字幕捲下去、上面的狀態看不到時，頂列多一行顯示 ----------
+function setLvl(pk){ const w = Math.min(100, pk*250)+'%'; $('micLvl').style.width = w; $('micLvl2').style.width = w; }
+const hdrEl = document.querySelector('header'), statusEl = document.querySelector('.status');
+function setHdr(){ document.documentElement.style.setProperty('--hdr', hdrEl.offsetHeight+'px'); }
+function paintMini(){
+  if(!miniReady) return;
+  // 精簡列出現時頂列變高、內容也一起往下推，兩者同時位移，比較結果不變，不會閃爍
+  const off = statusEl.getBoundingClientRect().bottom < hdrEl.getBoundingClientRect().bottom;
+  const mini = $('mini'), was = mini.classList.contains('on');
+  mini.classList.toggle('on', off);
+  if(was !== off) setHdr();
+  if(!off) return;
+  const r = $('mRec');
+  if(listening){ r.className = 'rec'; r.textContent = '● ' + fmtDur(recTotal()); }
+  else { r.className = ''; r.textContent = $('recState').textContent; }
+  const w = $('mWake');
+  if(listening && wakeOK===true){ w.className = ''; w.textContent = '☀ 常亮'; }
+  else if(listening && wakeOK===false){ w.className = 'bad'; w.textContent = '⚠ 會鎖定'; }
+  else { w.className = ''; w.textContent = ''; }
+  $('mSeg').textContent = S.segs.length; $('mCost').textContent = S.cost.toFixed(3);
+  $('mMeter').style.display = listening ? '' : 'none';
+  const d = $('driveState'); $('mDrive').textContent = d.hidden ? '' : d.textContent.replace('已備份 ','').replace('自動備份已開啟','');
+  $('mDrive').style.color = /失敗/.test(d.textContent) ? '#dc2626' : '';
+}
+window.addEventListener('scroll', paintMini, {passive:true});
+window.addEventListener('resize', ()=>{ setHdr(); paintMini(); });
+if(window.ResizeObserver) new ResizeObserver(setHdr).observe(hdrEl);
+setHdr();
+
 // ---------- Key 清除 ----------
 $('btnClearKeys').onclick = ()=>{
   const b = $('btnClearKeys');
@@ -1501,6 +1543,7 @@ async function requestWake(){
 function releaseWake(){ const w = wakeSentinel; wakeSentinel = null; wakeOK = null; try{ w?.release(); }catch(e){} paintWake(); }
 let wakeWarned = false;
 function paintWake(){
+  paintMini();
   const c = $('wakeChip');
   if(!listening || wakeOK===null){ c.hidden = true; $('wakeWarn').style.display='none'; return; }
   c.hidden = false;
@@ -1545,6 +1588,7 @@ $('btnInstall').onclick = async ()=>{
             : 'Safari：選單「檔案」→「加入 Dock」。Chrome：網址列右側的安裝圖示。', 'info', 12000);
 };
 
+miniReady = true;
 render(); save(); dirty = false; showDone(); applyView(); paintState(); showTab('cap'); resumeUntranslated();
 if(firstRun && !localStorage.getItem('lt_wizDone')) openWizard(); else if(firstRun) openSettings();   // 一打開就試存一次，有問題立刻跳警告
 </script>
