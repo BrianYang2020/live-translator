@@ -1,0 +1,11 @@
+<!DOCTYPE html><meta charset="utf-8"><title>scroll test seed</title>
+<p>建立測試用長字幕（只存在這個瀏覽器）⋯</p>
+<script>
+const id='mtest'+Date.now().toString(36), segs=[];
+for(let i=0;i<40;i++) segs.push({time:'10:'+String(i).padStart(2,'0')+':00', en:'這是第 '+(i+1)+' 段測試字幕，內容稍微長一點，用來把頁面撐長，確認往下捲動時上方的狀態還看得到。', zh:'第 '+(i+1)+' 段的翻譯，測試用。', lang:'zh-TW'});
+const m={id, title:'捲動測試（假資料）', segs, cost:0.123, summary:'', started:new Date().toISOString(), recMs:61000};
+localStorage.setItem('lt_m_'+id, JSON.stringify(m));
+const meta=JSON.parse(localStorage.getItem('lt_meetings')||'[]'); meta.unshift({id, title:m.title, started:m.started, n:40, sum:false, backup:0, updated:Date.now()});
+localStorage.setItem('lt_meetings', JSON.stringify(meta)); localStorage.setItem('lt_cur', id);
+location.href='./';
+</script>
