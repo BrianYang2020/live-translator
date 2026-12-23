@@ -314,7 +314,7 @@
 </div>
 
 <script>
-const APP_VERSION = '2026-12-23d';
+const APP_VERSION = '2026-12-23e';
 let miniReady = false;   // 精簡狀態列：等整個程式載入完才開始畫   // 每次改版請更新；已開著的 App 會用它判斷要不要提示更新
 const $ = id => document.getElementById(id);
 // 價格：US$／百萬 token [輸入, 輸出]；查不到價格的模型不計入花費
@@ -1469,7 +1469,7 @@ function setHdr(){ document.documentElement.style.setProperty('--hdr', hdrEl.off
 function paintMini(){
   if(!miniReady) return;
   // 精簡列出現時頂列變高、內容也一起往下推，兩者同時位移，比較結果不變，不會閃爍
-  const off = statusEl.getBoundingClientRect().bottom < hdrEl.getBoundingClientRect().bottom;
+  const off = statusEl.getBoundingClientRect().top + 8 < hdrEl.getBoundingClientRect().bottom;   // 狀態列一被頂列蓋到就顯示
   const mini = $('mini'), was = mini.classList.contains('on');
   mini.classList.toggle('on', off);
   if(was !== off) setHdr();
