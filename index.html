@@ -314,7 +314,7 @@
 </div>
 
 <script>
-const APP_VERSION = '2026-12-24a';
+const APP_VERSION = '2026-12-24b';
 let miniReady = false;   // 精簡狀態列：等整個程式載入完才開始畫   // 每次改版請更新；已開著的 App 會用它判斷要不要提示更新
 const $ = id => document.getElementById(id);
 // 價格：US$／百萬 token [輸入, 輸出]；查不到價格的模型不計入花費
@@ -646,8 +646,10 @@ const MIC_HELP = isMobile ? '請確認瀏覽器有麥克風權限，並靠近講
 function heard(){ lastSound = Date.now(); $('micWarn').style.display='none'; }
 function checkSilence(){
   if(!listening) return;
+  if(cap && Date.now()-cap.lastTick > 4000){ recoverCapture(); return; }   // 收音流程整個停了（不是現場安靜）
   const s = Math.round((Date.now()-lastSound)/1000);
-  if(s < 10) return;
+  if(s >= 30 && !checkSilence.logged){ checkSilence.logged = true; logEvent('已經 30 秒沒收到聲音'); }
+  if(s < 10){ checkSilence.logged = false; return; }
   $('micWarn').style.display='block';
   if(isCloud()){
     const help = $('src').value==='system' ? '請確認分享時有勾選「分享音訊」，且那個分頁／程式正在播放聲音。' : '請到設定的「麥克風裝置」改選正確的麥克風。';
@@ -768,9 +770,13 @@ async function startCloudRec(){
   const node = ctx.createMediaStreamSource(new MediaStream([tr]));
   const proc = ctx.createScriptProcessor(4096,1,1), mute = ctx.createGain(); mute.gain.value = 0;
   node.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
-  cap = {stream, ctx, proc, chunks:[], samples:0, rate:ctx.sampleRate, voiced:false, lastVoice:0, startAt:new Date()};
+  cap = {stream, ctx, proc, chunks:[], samples:0, rate:ctx.sampleRate, voiced:false, lastVoice:0, startAt:new Date(), lastTick:Date.now()};
+  // iPhone 被來電、通知、Siri、別的 App 放聲音打斷時，音訊會被系統暫停且不會自己恢復：記下來並試著恢復
+  ctx.onstatechange = ()=>{ if(listening && cap && cap.ctx===ctx && ctx.state!=='running'){ logEvent('音訊被系統暫停（'+ctx.state+'）'); ctx.resume().catch(()=>{}); } };
+  tr.onmute = ()=>{ if(listening) logEvent('麥克風被系統暫停'); };
   proc.onaudioprocess = e=>{
     if(!cap) return;
+    cap.lastTick = Date.now();
     const d = new Float32Array(e.inputBuffer.getChannelData(0)); let pk=0;
     for(const v of d) pk = Math.max(pk, Math.abs(v));
     setLvl(pk);
@@ -1302,7 +1308,8 @@ $('wizSkip').onclick = ()=>{ closeWizard(false); if(!keyOf('claude') && !keyOf('
 const startedText = (m=S)=> (m.title ? m.title+'｜' : '') + (m.started ? new Date(m.started).toLocaleString('zh-TW',{hour12:false}) : '');
 function toSummaryMd(m=S){ return `# 彙整 ${startedText(m)}\n\n${m.summary||'（尚未彙整）'}\n`; }
 function toTranscriptMd(m=S){
-  return `# 逐段中英對照 ${startedText(m)}\n\n` + m.segs.map(g=>`**${g.time}**\n\n> ${g.en}\n\n${g.zh||''}\n`).join('\n');
+  const ev = (m.events||[]).length ? '\n## 收音紀錄\n\n' + m.events.map(e=>`- ${e.t} ${e.msg}`).join('\n') + '\n' : '';
+  return `# 逐段中英對照 ${startedText(m)}\n\n` + m.segs.map(g=>`**${g.time}**\n\n> ${g.en}\n\n${g.zh||''}\n`).join('\n') + ev;
 }
 function toMarkdown(){ return toSummaryMd() + '\n---\n\n' + toTranscriptMd(); }   // 「複製全部」用
 function downloadMd(name, text){
@@ -1494,6 +1501,33 @@ window.addEventListener('resize', ()=>{ setHdr(); paintMini(); });
 if(window.ResizeObserver) new ResizeObserver(setHdr).observe(hdrEl);
 setHdr();
 
+
+// ---------- 收音中斷：自動重新接上，並把經過記在這場會議（逐字稿最後的「收音紀錄」） ----------
+function logEvent(msg, m){
+  m = m || S; m.events = m.events || [];
+  const t = new Date().toLocaleTimeString('zh-TW',{hour12:false});
+  const last = m.events[m.events.length-1];
+  if(last && last.msg===msg && Date.now()-last.at < 60000) return;      // 一分鐘內同樣的事只記一次
+  m.events.push({t, msg, at:Date.now()}); if(m.events.length > 80) m.events.shift();
+  if(m===S) save(); else saveOther(m);
+}
+let recovering = false;
+async function recoverCapture(){
+  if(recovering || !cap) return; recovering = true;
+  try{
+    try{ await cap.ctx.resume(); }catch(e){}
+    await new Promise(r=>setTimeout(r, 1500));
+    if(!listening || !cap) return;
+    if(Date.now()-cap.lastTick <= 3000){ logEvent('收音暫停後已恢復'); return; }
+    stopCloudRec(); await startCloudRec(); lastSound = Date.now();
+    logEvent('收音中斷，已自動重新接上');
+    toast('收音剛剛中斷，已自動重新接上','warn',6000);
+  }catch(e){
+    logEvent('收音中斷，無法自動接上：'+(e.message||e.name));
+    stopRec(); $('err').textContent = '收音被系統中斷了，請按「● 繼續聆聽」';
+  }finally{ recovering = false; }
+}
+
 // ---------- Key 清除 ----------
 $('btnClearKeys').onclick = ()=>{
   const b = $('btnClearKeys');
@@ -1552,7 +1586,7 @@ function paintWake(){
   c.hidden = false;
   if(wakeOK){ c.className = 'chip ok'; c.textContent = '☀ 螢幕常亮'; $('wakeWarn').style.display='none'; return; }
   c.className = 'chip bad'; c.textContent = '⚠ 螢幕可能自動鎖定';
-  if(!wakeWarned && isMobile){ wakeWarned = true; showWakeWarn('⚠ <b>這台裝置沒辦法讓螢幕保持亮著。</b>'); }
+  if(!wakeWarned && isMobile){ wakeWarned = true; logEvent('螢幕無法保持常亮'); showWakeWarn('⚠ <b>這台裝置沒辦法讓螢幕保持亮著。</b>'); }
 }
 function showWakeWarn(head){
   $('wakeWarn').style.display='block';
@@ -1566,15 +1600,19 @@ document.addEventListener('visibilitychange', async ()=>{
   const gap = hiddenAt ? Math.round((Date.now()-hiddenAt)/1000) : 0; hiddenAt = 0;
   if(listening){
     requestWake();
-    if(cap){
-      try{ if(cap.ctx.state !== 'running') await cap.ctx.resume(); }catch(e){}
-      const tr = cap.stream.getAudioTracks()[0];
-      if(!tr || tr.readyState==='ended' || cap.ctx.state !== 'running'){
-        try{ stopCloudRec(); await startCloudRec(); }catch(e){ stopRec(); $('err').textContent = '收音被系統中斷了，請按「● 繼續聆聽」'; }
-      }
+    if(cap && !recovering){
+      recovering = true;     // 跟每秒的收音檢查共用同一把鎖，避免同時重開兩次麥克風
+      try{
+        try{ if(cap.ctx.state !== 'running') await cap.ctx.resume(); }catch(e){}
+        const tr = cap.stream.getAudioTracks()[0];
+        if(!tr || tr.readyState==='ended' || cap.ctx.state !== 'running'){
+          try{ stopCloudRec(); await startCloudRec(); logEvent('回到畫面後重新接上收音'); }catch(e){ stopRec(); $('err').textContent = '收音被系統中斷了，請按「● 繼續聆聽」'; }
+        }
+      }finally{ recovering = false; }
     }
-    if(gap >= 3 && isMobile) toast(`剛剛有 ${gap} 秒畫面不在前景（鎖螢幕或切換 App），這段時間沒有收到聲音`, 'warn', 9000);
+    if(gap >= 3){ logEvent(`畫面不在前景約 ${gap} 秒（鎖螢幕或切換 App），這段沒有收音`); if(isMobile) toast(`剛剛有 ${gap} 秒畫面不在前景（鎖螢幕或切換 App），這段時間沒有收到聲音`, 'warn', 9000); }
   } else if(wasListening && gap >= 3){
+    logEvent(`鎖螢幕或切換 App 時收音被系統停止（約 ${gap} 秒）`);
     showWakeWarn(`⚠ <b>剛剛鎖螢幕或切換 App 時，收音被系統停止了（約 ${gap} 秒）。</b>請按「● 繼續聆聽」。`);
   }
   wasListening = false;
